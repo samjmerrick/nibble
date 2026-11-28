@@ -1,5 +1,5 @@
 // Convert a recipe into the family format with a language model (port of llm.py). Any OpenAI-compatible endpoint.
-// Secrets/vars: LLM_API_KEY (without it the plain reader is used), LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT (seconds).
+// Environment variables: LLM_API_KEY (without it the plain reader is used), LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT (seconds).
 import * as R from "./recipe.js";
 
 export class LlmError extends Error {}

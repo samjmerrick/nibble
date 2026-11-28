@@ -1,10 +1,8 @@
 // The family recipe format: guide, schema, normalising, and conversion to and from records.
-// A recipe is one record in project `nibble`, collection `recipes`. Title and tags are the record's;
+// A recipe is one record in PocketBase's `nibble_recipes`. Title and tags are the record's;
 // everything else is in `metadata`. `content` is a readable markdown copy, regenerated on every write.
 import { FORMAT_GUIDE } from "./guide.js";
 
-export const PROJECT = "nibble";
-export const COLLECTION = "recipes";
 export const CATEGORIES = ["meals", "baking", "bread", "ice-cream"];
 export const STATUSES = ["draft", "live"];
 export const MADE = ["to-try", "made", "favourite"];
@@ -181,4 +179,10 @@ export function structuredFromJsonld(found) {
     ingredients: clean(found.recipeIngredient ?? []), instructions: flattenInstructions(found.recipeInstructions),
   };
 }
-export const ftsFallback = (q) => (q.match(/[\p{L}\p{N}_]+/gu) ?? []).map((w) => `"${w}"*`).join(" ");
+const words = (s) => String(s).toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
+/** Search: every word of the query starts some word of the title, tags, cuisine or readable text. */
+export function matches(rec, query) {
+  const have = words([rec.title, ...rec.tags, rec.metadata.extra?.cuisine ?? "", rec.content ?? ""].join(" "));
+  const want = words(query);
+  return want.length > 0 && want.every((w) => have.some((h) => h.startsWith(w)));
+}
