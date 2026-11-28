@@ -12,7 +12,9 @@ import { TOOLS } from "./tools.js";
 
 webfetch.addAdapter("gousto", gousto.matches, gousto.fetchGousto);
 const PUBLIC = new URL("../public/", import.meta.url);
-const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8" };
+const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8",
+  "/manifest.webmanifest": "application/manifest+json", "/icons/icon.svg": "image/svg+xml", "/icons/icon-32.png": "image/png", "/icons/apple-touch-icon.png": "image/png",
+  "/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png", "/icons/icon-maskable-512.png": "image/png" };
 const LEVEL = { viewer: 1, editor: 2, manager: 3 };
 const NEED = { read: 1, write: 2, delete: 3 };
 const COOKIE = "nibble_session";
