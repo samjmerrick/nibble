@@ -1,0 +1,55 @@
+// Routes and role checks with a stand-in for PocketBase, and the page reader and address guard.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "../server/index.js";
+import { checkUrl, isPublic, parsePage } from "../server/webfetch.js";
+
+const rows = new Map();
+const store = {
+  list: async () => [...rows.values()],
+  get: async (id) => rows.get(id),
+  create: async (rec) => { const r = { ...rec, id: "abc123abc123abc", created_at: "t", updated_at: "t" }; rows.set(r.id, r); return r; },
+  update: async (id, rec) => { const r = { ...rows.get(id), ...rec }; rows.set(id, r); return r; },
+  delete: async (id) => { rows.delete(id); return { deleted: id }; },
+};
+const pb = { identify: async (token) => token ? { token, email: `${token}@example.com`, role: token === "stranger" ? null : token } : null, recipes: () => store };
+const app = createApp({ pb });
+const send = (path, { as, body, method = body ? "POST" : "GET", headers = {} } = {}) => app(new Request(`http://localhost${path}`, {
+  method, headers: { ...(as ? { cookie: `nibble_session=${as}` } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body) }));
+const api = (as, tool, body = {}) => send(`/nibble/api/${tool}`, { as, body });
+const recipe = { title: "Toast", category: "meals", components: [{ ingredients: ["Bread"], steps: ["Toast the bread."] }] };
+
+test("roles decide what each person can do", async () => {
+  assert.equal((await api(undefined, "recipe_list")).status, 401);
+  assert.equal((await api("stranger", "recipe_list")).status, 401);
+  assert.equal((await api("viewer", "recipe_save", { recipe })).status, 403);
+  const saved = await (await api("editor", "recipe_save", { recipe })).json();
+  assert.equal((await (await api("viewer", "recipe_list", { query: "brea toas" })).json()).count, 1);
+  assert.equal((await api("editor", "recipe_delete", { id: saved.id })).status, 403);
+  assert.equal((await api("manager", "recipe_delete", { id: saved.id })).status, 200);
+});
+
+test("page, sign-out and origin check", async () => {
+  assert.equal((await send("/nibble/")).headers.get("location"), "/nibble/login.html");
+  assert.match(await (await send("/nibble", { as: "viewer" })).text(), /"canEdit":false/);
+  assert.equal((await send("/nibble/login.html")).status, 200);
+  assert.match((await send("/nibble/logout", { method: "POST" })).headers.get("set-cookie"), /Max-Age=0/);
+  assert.equal((await send("/nibble/api/recipe_list", { as: "manager", body: {}, headers: { origin: "https://evil.example" } })).status, 403);
+});
+
+test("only public addresses are fetched", () => {
+  for (const a of ["127.0.0.1", "10.0.0.1", "172.19.0.1", "192.168.0.2", "169.254.169.254", "::1", "::ffff:10.0.0.1", "fd00::1"]) assert.equal(isPublic(a), false, a);
+  assert.equal(isPublic("8.8.8.8"), true);
+  for (const u of ["file:///etc/passwd", "http://localhost/", "http://127.1/", "http://[::1]/", "http://example.com:8090/"]) assert.throws(() => checkUrl(u), u);
+});
+
+test("page reader finds the title, image, recipe data and text", () => {
+  const p = parsePage(`<title>Pan &amp; cake</title><meta property="og:image" content="https://x/y.jpg"><nav>Menu</nav>
+    <script type="application/ld+json">{"@type":"Recipe","name":"A &amp; B"}</script><svg><title>icon</title></svg><p>Mix.</p><p>Fry.</p>`, "https://x/");
+  assert.deepEqual([p.title, p.image, p.text, p.jsonld[0].name], ["Pan & cake", "https://x/y.jpg", "Mix.\nFry.", "A &amp; B"]);
+});
+
+test("every tool offered over MCP exists in the API", async () => {
+  const { tools } = await (await send("/nibble/tools")).json();
+  for (const { name } of tools) assert.notEqual((await api("manager", name, {})).status, 403, name);
+});

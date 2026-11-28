@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nibble · Sign in</title>
+  <style>
+    :root { --bg: #fbf6ea; --fg: #22303a; --accent: #2f6f8f; color-scheme: light; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #131c22; --fg: #eee6d6; --accent: #7fbbd6; color-scheme: dark; } }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 17px/1.5 system-ui, sans-serif; }
+    main { width: min(20rem, 100% - 32px); text-align: center; }
+    button { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Nibble</h1>
+    <p>The family recipe box</p>
+    <button id="google" type="button">Sign in with Google</button>
+    <p id="status" role="status"></p>
+  </main>
+  <script src="/nibble/vendor/pocketbase-0.29.0.umd.js"></script>
+  <script src="/nibble/login.js"></script>
+</body>
+</html>

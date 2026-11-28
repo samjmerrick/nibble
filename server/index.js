@@ -1,76 +1,53 @@
-// Nibble: the family recipe app as a bee app. Serves the page at /nibble and a JSON API at /nibble/api/<tool>.
-// Recipes are records in the `nibble` project of the shared core database, reached through the bee gateway.
-import { app } from "bee-kit";
+// Nibble as a bee app: the page at /nibble, its JSON API at /nibble/api/<tool>, and sign-in.
+// handle(request) takes and returns web Request/Response objects; server/main.js puts it on a port.
+import { readFile } from "node:fs/promises";
 import * as R from "./recipe.js";
 import { UserError } from "./recipe.js";
 import * as llm from "./llm.js";
 import * as textparse from "./textparse.js";
 import * as webfetch from "./webfetch.js";
 import * as gousto from "./gousto.js";
+import { NotFound, Forbidden } from "./store.js";
+import { TOOLS } from "./tools.js";
 
 webfetch.addAdapter("gousto", gousto.matches, gousto.fetchGousto);
-const P = R.PROJECT, C = R.COLLECTION;
-const LEVEL = { viewer: 1, editor: 2, manager: 3, admin: 9 };
+const PUBLIC = new URL("../public/", import.meta.url);
+const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8" };
+const LEVEL = { viewer: 1, editor: 2, manager: 3 };
 const NEED = { read: 1, write: 2, delete: 3 };
+const COOKIE = "nibble_session";
+// no-cache everywhere: Cloudflare would otherwise keep scripts for hours after a deploy.
 const HEADERS = { "X-Frame-Options": "DENY", "Cache-Control": "no-store", "Referrer-Policy": "same-origin" };
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+const respond = (body, status, type, extra = {}) => new Response(body, { status, headers: { ...HEADERS, ...(type ? { "Content-Type": type } : {}), ...extra } });
+const json = (body, status = 200, extra) => respond(JSON.stringify(body), status, "application/json", extra);
 const err = (code, message, status) => json({ error: { code, message } }, status);
-class NotFound extends Error {}
+const redirect = (location, status = 302, extra) => respond(null, status, null, { Location: location, ...extra });
+const cookie = (value, maxAge) => `${COOKIE}=${value}; Path=/nibble; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+// As long as a PocketBase token lasts (5 days); every visit to the page renews it.
+const signedIn = (token) => ({ "Set-Cookie": cookie(token, 5 * 86400) });
 
-// Model settings live in the gateway's per-app secrets (LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT).
-async function llmEnv(env) {
-  const out = { ...env };
-  for (const k of ["LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT"]) {
-    const v = await env.BEE.secret("nibble", k);
-    if (v) out[k] = v.trim();
-  }
-  return out;
-}
-
-function tools(env, bee) {
-  const allRecipes = async (filters = {}) => {
-    const out = [];
-    for (let offset = 0; ; offset += 200) {
-      const page = await bee.call("list_records", { project: P, collection: C, include_metadata: true, limit: 200, offset, ...filters });
-      out.push(...page.results);
-      if (offset + 200 >= page.total || !page.results.length) return out;
-    }
-  };
-  const getRecord = async (id) => {
-    let rec;
-    try { rec = await bee.call("get", { id }); } catch { throw new NotFound(`No recipe with id ${id}`); }
-    if (!rec || rec.project !== P || rec.collection !== C) throw new NotFound(`No recipe with id ${id}`);
-    return rec;
-  };
-  const imported = (rec, by, why) => ({ ...rec, _import: { by, ...(why ? { why } : {}) } });
-
+function tools(env, store) {
   const recipe_format_guide = async () => ({ guide: R.FORMAT_GUIDE, categories: R.CATEGORIES, icons: R.ICONS });
   const recipe_list = async ({ category, status, query, tag, limit = 200 } = {}) => {
     const meq = {};
     if (category) meq.category = R.choice(category, R.CATEGORIES, "category");
     if (status) meq.status = R.choice(status, R.STATUSES, "status");
     const tags = tag && String(tag).trim() ? [String(tag).trim().toLowerCase()] : null;
-    let rows = await allRecipes({ ...(Object.keys(meq).length ? { metadata_equals: meq } : {}), ...(tags ? { tags } : {}) });
-    if (query && String(query).trim()) {
-      const fts = R.ftsFallback(query);
-      const hits = fts ? await bee.call("search", { query: fts, project: P, collection: C, limit: 100 }) : { results: [] };
-      const ids = new Set(hits.results.map((h) => h.id));
-      rows = rows.filter((r) => ids.has(r.id));
-    }
+    let rows = (await store.list()).filter((r) => Object.entries(meq).every(([k, v]) => r.metadata[k] === v) && (!tags || tags.every((t) => r.tags.includes(t))));
+    if (query && String(query).trim()) rows = rows.filter((r) => R.matches(r, query));
     rows.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
     const results = rows.slice(0, Math.max(1, Math.min(Number(limit), 500))).map(R.summary);
     return { count: results.length, results };
   };
-  const recipe_get = async ({ id }) => R.toRecipe(await getRecord(id));
+  const recipe_get = async ({ id }) => R.toRecipe(await store.get(String(id)));
   const recipe_save = async ({ recipe }) => {
     if (!recipe || typeof recipe !== "object" || Array.isArray(recipe)) throw new UserError("recipe must be an object");
     const meta = R.toMetadata(recipe);
     const rid = R.str(recipe.id);
-    if (rid) { const cur = await getRecord(rid); if (!meta.origin) meta.origin = cur.metadata.origin ?? null; }
+    if (rid) { const cur = await store.get(rid); if (!meta.origin) meta.origin = cur.metadata.origin ?? null; }
     const rec = R.beforeWrite({ title: String(recipe.title ?? ""), tags: recipe.tags ?? [], metadata: meta });
-    const saved = rid
-      ? await bee.call("update", { id: rid, title: rec.title, tags: rec.tags, content: rec.content, metadata: rec.metadata, replace_metadata: true })
-      : await bee.call("store", { project: P, collection: C, title: rec.title, tags: rec.tags, content: rec.content, metadata: rec.metadata });
+    const fields = { title: rec.title, tags: rec.tags, content: rec.content, metadata: rec.metadata };
+    const saved = rid ? await store.update(rid, fields) : await store.create(fields);
     return R.toRecipe(saved);
   };
   const recipe_patch = async ({ id, fields }) => {
@@ -79,7 +56,7 @@ function tools(env, bee) {
     if (bad.length) throw new UserError(`Cannot patch ${bad.sort().join(", ")}; use recipe_save to change the body`);
     return recipe_save({ recipe: { ...(await recipe_get({ id })), ...fields } });
   };
-  const recipe_delete = async ({ id }) => { await getRecord(id); return bee.call("delete", { id }); };
+  const recipe_delete = async ({ id }) => store.delete(String(id));
   const recipe_fetch_page = async ({ url }) => {
     let page;
     try { page = await webfetch.fetchPage(url); }
@@ -93,10 +70,9 @@ function tools(env, bee) {
     if (typeof text !== "string" || !text.trim()) throw new UserError("Paste the recipe text first.");
     text = text.slice(0, 40000);
     let why = null;
-    const lenv = await llmEnv(env);
-    if (llm.enabled(lenv)) {
+    if (llm.enabled(env)) {
       try {
-        const [rec, model] = await llm.convert(lenv, "Recipe text", text);
+        const [rec, model] = await llm.convert(env, "Recipe text", text);
         if (source_url && !rec.source_url) rec.source_url = source_url;
         return imported(rec, model);
       } catch (e) { if (!(e instanceof llm.LlmError)) throw e; why = e.message; }
@@ -115,11 +91,10 @@ function tools(env, bee) {
     const st = page.structured;
     const base = { source_url: page.url || url, image_url: page.image };
     let why = null;
-    const lenv = await llmEnv(env);
-    if (llm.enabled(lenv)) {
+    if (llm.enabled(env)) {
       const payload = JSON.stringify({ structured_data: st, page_text: (page.text ?? "").slice(0, st ? 6000 : 15000), url: page.url });
       try {
-        const [rec, model] = await llm.convert(lenv, "Source page (structured_data is exact; use it for ingredients and quantities)", payload);
+        const [rec, model] = await llm.convert(env, "Source page (structured_data is exact; use it for ingredients and quantities)", payload);
         const fill = Object.fromEntries(Object.entries(base).filter(([k, v]) => v && !rec[k]));
         return imported({ ...rec, ...fill }, model);
       } catch (e) { if (!(e instanceof llm.LlmError)) throw e; why = e.message; }
@@ -134,39 +109,62 @@ function tools(env, bee) {
   };
 }
 
-export default app("nibble", {
-  async fetch(request, env, ctx, bee) {
+export function createApp({ pb, env = {} }) {
+  return async function handle(request) {
     const url = new URL(request.url);
-    const level = LEVEL[bee.user.role] ?? 0;
-    const can = (need) => level >= NEED[need];
     const path = url.pathname;
+    const method = request.method;
+    if (path !== "/nibble" && !path.startsWith("/nibble/")) return err("not_found", "Not found.", 404);
+    const sub = path.slice("/nibble".length);
+    if (method === "GET" && Object.hasOwn(FILES, sub)) return respond(await readFile(new URL(`.${sub}`, PUBLIC)), 200, FILES[sub], { "Cache-Control": "no-cache" });
 
-    if (path === "/nibble" || path === "/nibble/") {
-      if (!can("read")) return new Response(`<!doctype html><meta charset=utf-8><title>Nibble</title><p>${bee.user.email} hasn't been given access to Nibble. Ask Sam to add you.</p>`, { status: 403, headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8" } });
-      const boot = JSON.stringify({ web: true, user: bee.user.email, project: P, role: bee.user.role, canEdit: can("write"), canDelete: can("delete"), apiBase: "/nibble/api/" }).replaceAll("<", "\\u003c");
-      const page = await (await env.ASSETS.fetch(new Request(new URL("/nibble.html", url)))).text();
-      return new Response(page.replace("<!--WEB-BOOT-->", `<script>window.NIBBLE_APP=${boot};</script>`), { headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8" } });
-    }
-    if (path === "/nibble/logout" && request.method === "POST") return Response.redirect(`${url.origin}/cdn-cgi/access/logout`, 303);
+    // Tool descriptions only; calling them needs a signed-in member like any other request.
+    if (method === "GET" && sub === "/tools") return json({ prefix: "recipe", collections: ["nibble_recipes"], tools: TOOLS });
 
-    const m = /^\/nibble\/api\/([a-z_]+)$/.exec(path);
-    if (m && request.method === "POST") {
-      if (!can("read")) return err("needs_reauth", "Sign in again.", 401);
-      if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return err("bad_request", "JSON only.", 415);
-      const origin = request.headers.get("origin");
-      if (origin && origin.replace(/\/$/, "") !== url.origin) return err("forbidden", "Wrong origin.", 403);
-      let args;
-      try { args = await request.json(); if (!args || typeof args !== "object" || Array.isArray(args)) throw 0; } catch { return err("bad_request", "Body must be a JSON object.", 400); }
-      const spec = tools(env, bee)[m[1]];
-      if (!spec || !can(spec[0])) return err("tool_error", `Your account can't use ${m[1]} here.`, 403);
-      try { return json(await spec[1](args)); }
-      catch (e) {
-        if (e instanceof NotFound) return err("bad_request", e.message.slice(0, 300), 404);
-        if (e instanceof UserError || e instanceof llm.LlmError) return err("tool_error", e.message.slice(0, 300), 400);
-        console.error("nibble error", e?.message);
-        return err("tool_error", String(e?.message ?? e).slice(0, 300), 502);
-      }
+    // Another site must not be able to use the signed-in cookie. Browsers send Origin on writes.
+    const origin = request.headers.get("origin");
+    if (method !== "GET" && origin && URL.parse(origin)?.host !== (request.headers.get("host") ?? url.host)) return err("forbidden", "Wrong origin.", 403);
+    const isJson = (request.headers.get("content-type") ?? "").startsWith("application/json");
+    const readBody = async () => {
+      try { const a = await request.json(); return a && typeof a === "object" && !Array.isArray(a) ? a : null; } catch { return null; }
+    };
+
+    if (sub === "/session" && method === "POST") {
+      const who = await pb.identify(isJson ? (await readBody())?.token : null);
+      if (!who) return json({ message: "Not signed in" }, 401);
+      if (!who.role) return json({ message: `${who.email} hasn't been given access to Nibble. Ask Sam to add you.` }, 403);
+      return json({ ok: true }, 200, signedIn(who.token));
     }
-    return null; // not ours: fall through to static files
-  },
-});
+    // Relative, to keep https behind the proxy. ?out stops the login page signing straight back in.
+    if (sub === "/logout" && method === "POST") return redirect("/nibble/login.html?out", 303, { "Set-Cookie": cookie("", 0) });
+
+    const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w.-]+)`).exec(request.headers.get("cookie") ?? "")?.[1];
+
+    if ((sub === "" || sub === "/") && method === "GET") {
+      const who = await pb.identify(token);
+      if (!who?.role) return redirect("/nibble/login.html");
+      const boot = JSON.stringify({ web: true, user: who.email, role: who.role, canEdit: LEVEL[who.role] >= NEED.write, canDelete: LEVEL[who.role] >= NEED.delete, apiBase: "/nibble/api/" }).replaceAll("<", "\\u003c");
+      const page = await readFile(new URL("nibble.html", PUBLIC), "utf8");
+      return respond(page.replace("<!--WEB-BOOT-->", () => `<script>window.NIBBLE_APP=${boot};</script>`), 200, "text/html; charset=utf-8", signedIn(who.token));
+    }
+
+    const m = /^\/api\/([a-z_]+)$/.exec(sub);
+    if (!m || method !== "POST") return err("not_found", "Not found.", 404);
+    const who = await pb.identify(token);
+    if (!who?.role) return err("needs_reauth", "Sign in again.", 401);
+    if (!isJson) return err("bad_request", "JSON only.", 415);
+    const args = await readBody();
+    if (!args) return err("bad_request", "Body must be a JSON object.", 400);
+    const all = tools(env, pb.recipes(who.token));
+    const spec = Object.hasOwn(all, m[1]) ? all[m[1]] : null;
+    if (!spec || LEVEL[who.role] < NEED[spec[0]]) return err("tool_error", `Your account can't use ${m[1]} here.`, 403);
+    try { return json(await spec[1](args)); }
+    catch (e) {
+      if (e instanceof NotFound) return err("bad_request", e.message, 404);
+      if (e instanceof Forbidden) return err("tool_error", e.message, 403);
+      if (e instanceof UserError || e instanceof llm.LlmError) return err("tool_error", e.message.slice(0, 300), 400);
+      console.error("nibble error", e?.message);
+      return err("tool_error", "Something went wrong.", 502);
+    }
+  };
+}
