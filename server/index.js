@@ -87,7 +87,7 @@ function tools(env, store) {
     title: st.name || page.title || "Untitled recipe", category: "meals", status: "draft", description: st.description || "",
     servings: R.int((String(st.yield ?? "").match(/\d+/) ?? [null])[0]), total_minutes: st.total_minutes ?? null,
     extra: st.cuisine ? { cuisine: String(st.cuisine) } : {},
-    notes: "Imported as written on the source page; steps not yet split into single actions.",
+    notes: "Imported as written on the source page; ingredients and steps not yet tidied into the family format.",
     components: [{ name: "", ingredients: (st.ingredients ?? []).map((t) => textparse.parseIngredient(String(t))), steps: (st.instructions ?? []).map((x) => ({ text: x.text })) }],
   });
   const recipe_import_page = async ({ url }) => {

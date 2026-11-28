@@ -1,7 +1,7 @@
 # Nibble
 
 The family recipe app: one place for the family's recipes, with a cook mode (timers, scaling, step-by-step), draft/live
-status, Gousto, web-page and pasted-text import.
+status, editing by hand, Gousto, web-page and pasted-text import.
 Formerly "Moominmamma's Kitchen" / "Family Recipe Box".
 
 Nibble is a docker app on the author's own server (the "bee" apps platform: Caddy plus a shared PocketBase), served at
@@ -35,7 +35,7 @@ Agents use the same tools through the platform's MCP server (`/mcp`), which read
 
 ## Imports and AI
 
-"From a link" and "Paste text" are converted into the family format (one action per step, timers, grams) by a language
+"From a link" and "Paste text" are converted into the family format (shop-searchable ingredient names, one task per step, timers, grams) by a language
 model when `LLM_API_KEY` is set: any OpenAI-compatible endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT`;
 OpenRouter's free models by default). The answer is checked before it is shown. With no key, or when the model fails,
 Nibble falls back to its own reader (pasted text) or the page's recipe data (links), keeping the steps as written; the
