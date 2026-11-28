@@ -53,3 +53,21 @@ test("every tool offered over MCP exists in the API", async () => {
   const { tools } = await (await send("/nibble/tools")).json();
   for (const { name } of tools) assert.notEqual((await api("manager", name, {})).status, 403, name);
 });
+
+const pasted = "Toast\nServes 1\nIngredients\n1 slice bread\nMethod\nToast the bread.";
+
+test("pasted text imports with Nibble's own reader when there is no model", async () => {
+  const r = await (await api("editor", "recipe_parse_text", { text: pasted })).json();
+  assert.deepEqual([r.title, r._import], ["Toast", { by: "reader" }]);
+});
+
+test("imports use the model, and fall back when it fails", async (t) => {
+  const withModel = createApp({ pb, env: { LLM_API_KEY: "k", LLM_BASE_URL: "https://model.example/v1" } });
+  const parse = async () => (await withModel(new Request("http://localhost/nibble/api/recipe_parse_text", {
+    method: "POST", headers: { cookie: "nibble_session=editor", "content-type": "application/json" }, body: JSON.stringify({ text: pasted }) }))).json();
+  const answer = JSON.stringify({ title: "Model toast", category: "meals", components: [{ name: "", ingredients: ["Bread"], steps: ["Toast it."] }] });
+  const model = t.mock.method(globalThis, "fetch", async () => Response.json({ model: "m1", choices: [{ message: { content: answer } }] }));
+  assert.deepEqual((await parse())._import, { by: "m1" });
+  model.mock.mockImplementation(async () => new Response("", { status: 401 }));
+  assert.deepEqual((await parse())._import, { by: "reader", why: "The model service said 401." });
+});
