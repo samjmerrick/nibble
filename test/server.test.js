@@ -37,6 +37,17 @@ test("page, sign-out and origin check", async () => {
   assert.equal((await send("/nibble/api/recipe_list", { as: "manager", body: {}, headers: { origin: "https://evil.example" } })).status, 403);
 });
 
+test("every icon the pages and manifest name is served without signing in", async () => {
+  const named = new Set(["/nibble/manifest.webmanifest"]);
+  for (const path of ["/nibble/login.html", "/nibble"]) {
+    const html = await (await send(path, { as: "viewer" })).text();
+    for (const [, href] of html.matchAll(/(?:href|src)="(\/nibble\/(?:icons\/|manifest)[^"]*)"/g)) named.add(href);
+  }
+  for (const { src } of (await (await send("/nibble/manifest.webmanifest")).json()).icons) named.add(src);
+  assert.equal(named.size, 7);
+  for (const path of named) assert.equal((await send(path)).status, 200, path);
+});
+
 test("only public addresses are fetched", () => {
   for (const a of ["127.0.0.1", "10.0.0.1", "172.19.0.1", "192.168.0.2", "169.254.169.254", "::1", "::ffff:10.0.0.1", "fd00::1"]) assert.equal(isPublic(a), false, a);
   assert.equal(isPublic("8.8.8.8"), true);
