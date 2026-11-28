@@ -27,6 +27,8 @@ const cookie = (value, maxAge) => `${COOKIE}=${value}; Path=/nibble; Max-Age=${m
 const signedIn = (token) => ({ "Set-Cookie": cookie(token, 5 * 86400) });
 
 function tools(env, store) {
+  const imported = (rec, by, why) => ({ ...rec, _import: { by, ...(why ? { why } : {}) } });
+
   const recipe_format_guide = async () => ({ guide: R.FORMAT_GUIDE, categories: R.CATEGORIES, icons: R.ICONS });
   const recipe_list = async ({ category, status, query, tag, limit = 200 } = {}) => {
     const meq = {};
