@@ -6,7 +6,7 @@ const str = { type: "string" };
 const id = obj({ id: str }, ["id"]);
 const fields = {
   title: str, category: { enum: CATEGORIES }, status: { enum: STATUSES }, made: { enum: MADE }, difficulty: { enum: [...DIFFICULTIES, null] },
-  servings: { type: ["integer", "null"] }, total_minutes: { type: ["integer", "null"] }, source_url: { type: ["string", "null"] },
+  servings: { type: ["integer", "null"] }, total_minutes: { type: ["integer", "null"] }, freezable: { type: ["boolean", "null"] }, source_url: { type: ["string", "null"] },
   image_url: { type: ["string", "null"] }, description: str, notes: str, rating: { type: ["number", "null"] },
   tags: { type: "array", items: str }, extra: { type: "object" },
 };

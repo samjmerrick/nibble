@@ -55,6 +55,7 @@ export async function convert(env, label, payload) {
   const [answer, model] = await complete(env, prompt(label, payload));
   const rec = extractJson(answer);
   rec.status = "draft"; delete rec.id;
+  if (typeof rec.freezable !== "boolean") delete rec.freezable;
   try { R.normalise(rec); } catch (e) { if (e instanceof R.UserError) throw new LlmError(`The model's recipe wasn't usable: ${e.message}`); throw e; }
   if (!(rec.components ?? []).some((c) => c && typeof c === "object" && ((c.steps ?? []).length || (c.ingredients ?? []).length))) throw new LlmError("The model's recipe had no ingredients or steps.");
   return [rec, model];

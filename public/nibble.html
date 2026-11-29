@@ -94,7 +94,7 @@ header.top h1{font-size:2rem;font-weight:700;letter-spacing:-.005em}
 .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:.85rem}
 .pill{display:inline-flex;align-items:center;gap:.3rem;border-radius:999px;padding:.1rem .55rem;background:var(--sunk);font-size:.8rem;font-weight:700;color:var(--muted)}
 .pill.draft{background:var(--timer-soft);color:var(--fg)}
-.pill.fav{background:var(--accent-soft);color:var(--fg)}
+.pill.fav,.pill.cold{background:var(--accent-soft);color:var(--fg)}
 .cat-dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--cat);display:inline-block}
 .empty{padding:40px 16px;text-align:center;color:var(--muted)}
 /* recipe icons */
@@ -193,13 +193,26 @@ form{margin:0}
 .cook-ings span{background:var(--sunk);border-radius:8px;padding:.3rem .6rem;font-size:1rem}
 .cook-nav{display:grid;grid-template-columns:1fr 2fr;gap:10px;padding:12px 16px;border-top:1px solid var(--line)}
 .cook-nav .btn{justify-content:center;min-height:60px;font-size:1.15rem;border-radius:14px}
-.tray{display:flex;gap:8px;overflow-x:auto;padding:8px 16px 0}
-.tchip{display:flex;align-items:center;gap:8px;background:var(--timer-soft);border:1px solid var(--timer);border-radius:12px;padding:6px 6px 6px 12px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.tchip b{font-size:1.15rem}
-.tchip.done{background:var(--timer);color:#1c1405;animation:pulse 1s infinite}
-.tchip button{border:0;background:transparent;cursor:pointer;min-width:36px;min-height:36px;border-radius:8px;font-weight:700}
+.tbar{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;border:0;border-radius:14px;padding:.6rem 1rem;background:var(--timer);color:#1c1405;font-weight:700;cursor:pointer;text-align:left;font-variant-numeric:tabular-nums;box-shadow:var(--shadow)}
+.tbar .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tbar .more{flex:none}
+.tbar.done{animation:pulse 1s infinite}
+#timerbar{position:fixed;z-index:35;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:600px;margin:0 auto}
+body:has(.cook) #timerbar{display:none}
+.cook [data-tray]:not(:empty){padding:8px 16px 0}
+body.has-timers .wrap{padding-bottom:96px}
+body.has-timers .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.sheet.timers{z-index:50}
+.tcard{background:var(--timer-soft);border:1px solid var(--timer);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.tcard.done{border-width:3px}
+.tcard .of,.tcard .when{color:var(--muted);font-size:.9rem}
+.trow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.trow .left{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums;margin-right:auto}
+.tnew{margin:16px 0}.tnew .row>.field{flex-basis:80px}
+.tnote{color:var(--muted);margin:8px 0}
+.thelp{margin-top:16px;color:var(--muted)}.thelp summary{cursor:pointer;font-weight:700;min-height:44px}
+a.btn{text-decoration:none;color:inherit}a.btn.primary{color:var(--accent-fg)}
 @keyframes pulse{50%{filter:brightness(1.15)}}
-@media (prefers-reduced-motion:reduce){.tchip.done{animation:none}.card:hover{transform:none}}
+@media (prefers-reduced-motion:reduce){.tbar.done{animation:none}.card:hover{transform:none}}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:.6rem 1rem;border-radius:999px;z-index:60;font-weight:700;max-width:calc(100% - 32px)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
@@ -230,6 +243,7 @@ form{margin:0}
   <main id="main"></main>
 </div>
 <div id="layer"></div>
+<div id="timerbar" data-tray></div>
 <div class="sr" aria-live="polite" id="live"></div>
 
 <!--WEB-BOOT-->
@@ -556,9 +570,10 @@ function fmtTime(s){
   return hh ? `${hh}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}` : `${mm}:${String(ss).padStart(2,"0")}`;
 }
 function fmtMins(m){ if (!m) return ""; return m >= 60 ? `${Math.floor(m/60)} h${m%60 ? " " + m%60 + " min" : ""}` : `${m} min`; }
-/* A timer from the step itself, or one read from its text ("12–15 minutes", "1 hour") */
+/* A timer from the step itself, its long wait, or one read from its text ("12–15 minutes", "1 hour") */
 function stepTimer(s){
   if (s.timer_seconds) return {secs:s.timer_seconds, label:s.timer_label || ""};
+  if (s.wait_min_minutes > 0) return {secs:s.wait_min_minutes * 60, max:s.wait_max_minutes ? s.wait_max_minutes * 60 : null, label:s.timer_label || "", wait:true};
   const m = /(\d+(?:\.\d+)?)\s*(?:[–-]|to)?\s*(\d+(?:\.\d+)?)?\s*(hours?|hrs?|h\b|minutes?|mins?|seconds?|secs?)/i.exec(s.text || "");
   if (!m) return null;
   const n = parseFloat(m[1]); const u = m[3].toLowerCase();
@@ -572,7 +587,10 @@ function multiAction(t){
 }
 
 /* ---------- timers: counted to an end time, so a sleeping page stays right ---------- */
-let timers = store.get("rb.timers", []).filter(t => t.endAt > Date.now() - 3600000);
+const DAY = 86400000;
+/* A finished timer stays until it is stopped (or a day passes), so a long one isn't lost. */
+const loadTimers = () => store.get("rb.timers", []).filter(t => (t.maxEndAt || t.endAt) > Date.now() - DAY);
+let timers = loadTimers();
 let audioCtx = null;
 function unlockAudio(){ try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {} }
 function beep(){
@@ -589,37 +607,207 @@ function beep(){
   } catch {}
   try { navigator.vibrate && navigator.vibrate([300,150,300]); } catch {}
 }
-function addTimer(secs, label){
+function fmtLeft(s){
+  if (s <= 0) return "Done";
+  if (s < 3600) return fmtTime(s);
+  const m = Math.ceil(s / 60);
+  return `${Math.floor(m / 60)} h ${m % 60} m`;
+}
+/* "17:20", "07:15 tomorrow", "18:00 on Tue" */
+function clockAt(ms){
+  const d = new Date(ms), time = d.toLocaleTimeString("en-GB", {hour:"2-digit", minute:"2-digit"});
+  const days = Math.round((new Date(d).setHours(0,0,0,0) - new Date().setHours(0,0,0,0)) / DAY);
+  return days === 0 ? time : days === 1 ? `${time} tomorrow` : days === -1 ? `${time} yesterday` : `${time} on ${d.toLocaleDateString("en-GB", {weekday:"short"})}`;
+}
+function whenText(t){
+  const done = t.endAt <= Date.now();
+  if (t.maxEndAt) return done ? `Ready now, at the latest ${clockAt(t.maxEndAt)}` : `Ready from ${clockAt(t.endAt)}, at the latest ${clockAt(t.maxEndAt)}`;
+  return `${done ? "Finished at" : "Done at"} ${clockAt(t.endAt)}`;
+}
+function saveTimers(){ store.set("rb.timers", timers); renderTimers(); syncPush(); }
+function addTimer(secs, label, opts = {}){
   unlockAudio();
-  timers.push({id: Math.random().toString(36).slice(2), label: label || "Timer", total: secs, endAt: Date.now() + secs * 1000, rang: false});
-  store.set("rb.timers", timers); renderTray(); toast(`Timer started: ${label || fmtTime(secs)}`);
+  const now = Date.now();
+  timers.push({id: Math.random().toString(36).slice(2), label: label || "Timer", recipe: opts.recipe || "", endAt: now + secs * 1000,
+    maxEndAt: opts.max > secs ? now + opts.max * 1000 : null, rang: false});
+  saveTimers(); toast(`Timer started: ${label || fmtTime(secs)}`);
 }
-function removeTimer(id){ timers = timers.filter(t => t.id !== id); store.set("rb.timers", timers); renderTray(); }
-function bumpTimer(id, secs){ const t = timers.find(x => x.id === id); if (t){ t.endAt = Math.max(Date.now(), t.endAt) + secs * 1000; t.rang = false; store.set("rb.timers", timers); renderTray(); } }
-function trayEl(){
-  if (!timers.length) return null;
-  return h("div", {class:"tray", id:"tray", "aria-label":"Running timers"}, timers.map(t => {
-    const left = (t.endAt - Date.now()) / 1000;
-    return h("div", {class:"tchip" + (left <= 0 ? " done" : ""), "data-id":t.id},
-      h("span", null, t.label), h("b", {class:"left"}, left <= 0 ? "Done" : fmtTime(left)),
-      h("button", {type:"button", "aria-label":"Add one minute", onclick:() => bumpTimer(t.id, 60)}, "+1"),
-      h("button", {type:"button", "aria-label":"Stop timer", onclick:() => removeTimer(t.id)}, "✕"));
-  }));
+function removeTimer(id){ timers = timers.filter(t => t.id !== id); saveTimers(); }
+function bumpTimer(id, secs){
+  const t = timers.find(x => x.id === id); if (!t) return;
+  const end = Math.max(Date.now(), t.endAt) + secs * 1000;
+  if (t.maxEndAt) t.maxEndAt = Math.max(end, t.maxEndAt + secs * 1000);
+  t.endAt = end; t.rang = false; saveTimers();
 }
-function renderTray(){
-  document.querySelectorAll("[data-tray]").forEach(slot => { slot.replaceChildren(); const t = trayEl(); if (t) slot.append(t); });
+
+/* The bar: the next timer to finish, on every screen. Tap it for all of them. */
+function barState(){
+  const next = timers.slice().sort((a, b) => a.endAt - b.endAt)[0];
+  if (!next) return null;
+  const left = (next.endAt - Date.now()) / 1000;
+  return {done: left <= 0, text: left <= 0 ? `⏱ ${next.label} is done` : `⏱ ${next.label} ${fmtLeft(left)}`,
+    more: timers.length > 1 ? `+${timers.length - 1} more ▴` : "▴"};
 }
-setInterval(() => {
-  let ring = false;
+function paintBar(bar, s){
+  bar.classList.toggle("done", s.done);
+  bar.querySelector(".what").textContent = s.text;
+  bar.querySelector(".more").textContent = s.more;
+}
+function barEl(){
+  const s = barState(); if (!s) return null;
+  const bar = h("button", {class:"tbar", type:"button", onclick:openTimers}, h("span", {class:"what"}), h("span", {class:"more"}));
+  paintBar(bar, s);
+  return bar;
+}
+function renderTimers(){
+  /* Cook mode has a slot above its buttons; everywhere else the bar is pinned to the bottom. */
+  document.querySelectorAll("[data-tray]").forEach(slot => { const b = barEl(); slot.replaceChildren(...(b ? [b] : [])); });
+  document.body.classList.toggle("has-timers", timers.length > 0);
+  if (panel) panel.draw();
+}
+let panel = null;
+function timerCard(t){
+  const left = (t.endAt - Date.now()) / 1000, long = left > 3600;
+  const bump = (secs, label, name) => h("button", {class:"btn", type:"button", "aria-label":`Add ${name} to ${t.label}`, onclick:() => bumpTimer(t.id, secs)}, label);
+  /* Apple's Clock takes under a day; it is started by a shortcut the person sets up once. */
+  const apple = IOS && left > 0 && left < 86400 ? h("a", {class:"btn primary", href:"#", onclick:e => {
+    e.currentTarget.href = "shortcuts://run-shortcut?name=Nibble%20Timer&input=text&text=" + Math.max(1, Math.round((t.endAt - Date.now()) / 1000));
+  }}, "Ring on my iPhone") : null;
+  return h("section", {class:"tcard" + (left <= 0 ? " done" : ""), "data-id":t.id},
+    h("div", null, h("b", null, t.label), t.recipe && t.recipe !== t.label ? h("span", {class:"of"}, ` · ${t.recipe}`) : null),
+    h("div", {class:"trow"}, h("span", {class:"left"}, fmtLeft(left)),
+      long ? bump(900, "+15", "15 minutes") : bump(60, "+1", "1 minute"),
+      long ? bump(3600, "+1 h", "1 hour") : bump(300, "+5", "5 minutes"),
+      h("button", {class:"btn", type:"button", "aria-label":`Stop ${t.label}`, onclick:() => removeTimer(t.id)}, "Stop")),
+    h("div", {class:"when"}, whenText(t)),
+    apple ? h("div", {class:"actions"}, apple) : null);
+}
+function newTimerForm(){
+  const field = (id, label, attrs) => h("div", {class:"field"}, h("label", {for:id}, label), h("input", Object.assign({id}, attrs)));
+  const num = {type:"number", min:"0", inputmode:"numeric"};
+  const form = h("form", {class:"tnew"},
+    h("div", {class:"row"}, field("tn-h", "Hours", Object.assign({max:"72"}, num)), field("tn-m", "Minutes", Object.assign({max:"999"}, num)), field("tn-n", "Name (optional)", {type:"text", maxlength:"40"})),
+    h("button", {class:"btn", type:"submit"}, "+ New timer"));
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const secs = Math.round((Number(form.querySelector("#tn-h").value) || 0) * 3600 + (Number(form.querySelector("#tn-m").value) || 0) * 60);
+    if (secs <= 0){ toast("Say how long first"); return; }
+    addTimer(secs, form.querySelector("#tn-n").value.trim()); form.reset();
+  });
+  return form;
+}
+function openTimers(){
+  if (panel) return;
+  unlockAudio();
+  const list = h("div"), notify = h("div");
+  const s = sheet("Timers", list, newTimerForm(), notify, IOS ? appleHelp() : null);
+  s.root.classList.add("timers");
+  const draw = () => {
+    list.replaceChildren(...(timers.length ? timers.slice().sort((a, b) => a.endAt - b.endAt).map(timerCard) : [h("p", {class:"progress"}, "No timers running.")]));
+    notify.replaceChildren(...[notifyEl()].filter(Boolean));
+  };
+  panel = {root:s.root, draw};
+  new MutationObserver((_, o) => { if (!s.root.isConnected){ panel = null; o.disconnect(); } }).observe($("layer"), {childList:true});
+  draw();
+}
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function appleHelp(){
+  return h("details", {class:"thelp"}, h("summary", null, "Set up “Ring on my iPhone” (once per phone)"),
+    h("ol", null,
+      h("li", null, "Open the Shortcuts app and tap + to make a new shortcut."),
+      h("li", null, "Name it exactly Nibble Timer."),
+      h("li", null, "Add the action “Start Timer”."),
+      h("li", null, "Tap its number and choose “Shortcut Input”, then set the unit to seconds.")),
+    h("p", null, "The button then starts a timer in Apple’s Clock. Nibble can’t change or stop that one, so do that in Clock."));
+}
+
+/* ---------- notifications: Nibble pushes one when a timer ends, so the phone can be locked ---------- */
+const PUSHABLE = WEB && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const push = {key:null, reg:null, sub:null, off:false, failed:false, error:"", chain:Promise.resolve()};
+async function pushCall(body){
+  const res = await fetch("/nibble/push", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error((out.error && out.error.message) || "Nibble didn't answer."), {status:res.status});
+  return out;
+}
+const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const sameKey = (sub, k) => { const have = sub.options && sub.options.applicationServerKey; return !have || String(new Uint8Array(have)) === String(keyBytes(k)); };
+async function initPush(){
+  if (!PUSHABLE) return;
+  try {
+    push.key = (await pushCall({action:"key"})).publicKey;
+    await navigator.serviceWorker.register("/nibble/sw.js", {scope:"/nibble/"});
+    push.reg = await navigator.serviceWorker.getRegistration("/nibble/");
+    let sub = await push.reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub, push.key)){ await sub.unsubscribe(); sub = null; }
+    push.sub = sub;
+    syncPush();
+  } catch (e){ if (e.status === 503) push.off = true; }
+  if (panel) panel.draw();
+}
+/* Tell Nibble what is still to come on this device. One at a time, so an older list can't land last. */
+function syncPush(){
+  if (!push.sub) return;
+  push.chain = push.chain.then(async () => {
+    if (!push.sub) return;
+    const now = Date.now();
+    const list = timers.flatMap(t => [
+      t.endAt > now ? {id:t.id, at:t.endAt, title:t.maxEndAt ? `${t.label}: ready to check` : `${t.label} is done`, body:[t.recipe, t.maxEndAt ? `At the latest ${clockAt(t.maxEndAt)}` : ""].filter(Boolean).join(" · ")} : null,
+      t.maxEndAt > now && t.maxEndAt > t.endAt ? {id:t.id + "-max", at:t.maxEndAt, title:`${t.label}: time’s up`, body:t.recipe} : null,
+    ]).filter(Boolean).sort((a, b) => a.at - b.at).slice(0, 40);
+    await pushCall({action:"sync", subscription:push.sub.toJSON(), timers:list});
+    push.failed = false;
+  }).catch(() => { push.failed = true; });
+}
+async function enablePush(){
+  push.error = "";
+  try {
+    /* Asked first, straight from the tap: iPhones refuse it otherwise. */
+    if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked. Allow them for Nibble in your device’s settings.");
+    /* Not serviceWorker.ready: that never settles on /nibble, just outside the worker's scope. */
+    const w = push.reg.installing || push.reg.waiting;
+    if (!push.reg.active && w) await new Promise(done => w.addEventListener("statechange", () => { if (w.state === "activated") done(); }));
+    push.sub = await push.reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:keyBytes(push.key)});
+    syncPush();
+  } catch (e){ push.error = e.message || "Couldn’t turn notifications on."; }
+  if (panel) panel.draw();
+}
+async function disablePush(){
+  const sub = push.sub; if (!sub) return;
+  push.sub = null;
+  try { await pushCall({action:"sync", subscription:sub.toJSON(), timers:[]}); await sub.unsubscribe(); } catch {}
+  if (panel) panel.draw();
+}
+function notifyEl(){
+  if (!WEB || push.off) return null;
+  const note = text => h("p", {class:"tnote"}, text);
+  if (!PUSHABLE) return IOS ? note("For notifications, add Nibble to your Home Screen (Share, then Add to Home Screen) and open it from there.") : note("This browser can’t show notifications.");
+  if (!push.reg || !push.key) return null;
+  if (push.sub) return h("div", null, note(push.failed ? "Nibble couldn’t be reached, so notifications may be out of date. Trying again." : "Notifications are on for this device."),
+    h("button", {class:"btn ghost", type:"button", onclick:disablePush}, "Turn off notifications"));
+  return h("div", null, h("button", {class:"btn", type:"button", onclick:enablePush}, "🔔 Notify me on this device"), push.error ? note(push.error) : null);
+}
+
+let ticks = 0;
+function tickTimers(){
+  let ring = false, ended = false;
   for (const t of timers){
     const left = (t.endAt - Date.now()) / 1000;
-    const chip = document.querySelector(`.tchip[data-id="${t.id}"]`);
-    if (chip){ chip.querySelector(".left").textContent = left <= 0 ? "Done" : fmtTime(left); chip.classList.toggle("done", left <= 0); }
-    if (left <= 0 && !t.rang){ t.rang = true; ring = true; $("live").textContent = `${t.label} timer done`; }
+    const card = panel && panel.root.querySelector(`.tcard[data-id="${t.id}"]`);
+    if (card) card.querySelector(".left").textContent = fmtLeft(left);
+    if (left <= 0 && !t.rang){ t.rang = true; ended = true; if (left > -60) ring = true; $("live").textContent = `${t.label} timer done`; }
     if (left <= 0 && left > -60 && Math.round(-left) % 5 === 0) ring = true;  // keep nudging for a minute
   }
+  if (ended){ store.set("rb.timers", timers); renderTimers(); }
+  else { const s = barState(); if (s) document.querySelectorAll(".tbar").forEach(b => paintBar(b, s)); }
   if (ring) beep();
-}, 1000);
+  if (++ticks % 30 === 0 && push.failed) syncPush();
+}
+setInterval(tickTimers, 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ tickTimers(); if (push.failed) syncPush(); } });
+window.addEventListener("storage", e => { if (e.key === "rb.timers"){ timers = loadTimers(); renderTimers(); } });
+/* Sound needs one tap on the page, also after a reload with timers already running. */
+document.addEventListener("pointerdown", () => { if (timers.length) unlockAudio(); });
 
 /* ---------- list ---------- */
 function renderTabs(){
@@ -642,11 +830,11 @@ function pickRandom(){
   openRecipe(r.id, true);
 }
 /* ---------- filters (remembered on this device) ---------- */
-const FILTER_DEFAULT = {made:[], time:null, diff:[], cuisine:[], sort:"az"};
+const FILTER_DEFAULT = {made:[], time:null, diff:[], cuisine:[], freezable:false, sort:"az"};
 state.f = Object.assign({}, FILTER_DEFAULT, store.get("rb-filters", {}));
 const TIME = [{v:"30", label:"Under 30 min", max:30}, {v:"60", label:"Under 1 hour", max:60}, {v:"long", label:"Over 1 hour", min:61}];
 const SORTS = [{v:"az", label:"A–Z"}, {v:"quick", label:"Quickest"}, {v:"new", label:"Newest"}, {v:"fav", label:"Favourites first"}];
-function activeFilters(){ const f = state.f; return f.made.length + (f.time ? 1 : 0) + f.diff.length + f.cuisine.length; }
+function activeFilters(){ const f = state.f; return f.made.length + (f.time ? 1 : 0) + f.diff.length + f.cuisine.length + (f.freezable ? 1 : 0); }
 function setF(k, v){ state.f[k] = v; store.set("rb-filters", state.f); render(); }
 function toggleIn(k, v){ const a = state.f[k]; setF(k, a.includes(v) ? a.filter(x => x !== v) : [...a, v]); }
 function applyFilters(list){
@@ -654,6 +842,7 @@ function applyFilters(list){
   if (f.time){ const t = TIME.find(x => x.v === f.time); if (t) list = list.filter(r => r.total_minutes && (!t.max || r.total_minutes <= t.max) && (!t.min || r.total_minutes >= t.min)); }
   if (f.diff.length) list = list.filter(r => f.diff.includes(r.difficulty));
   if (f.cuisine.length) list = list.filter(r => f.cuisine.includes(r.extra && r.extra.cuisine));
+  if (f.freezable) list = list.filter(r => r.freezable === true);
   const by = {
     az:(a, b) => a.title.localeCompare(b.title),
     quick:(a, b) => (a.total_minutes || 1e9) - (b.total_minutes || 1e9) || a.title.localeCompare(b.title),
@@ -675,6 +864,7 @@ function renderFilters(){
       n ? h("button", {class:"btn ghost", type:"button", onclick:() => { state.f = Object.assign({}, FILTER_DEFAULT, {sort:state.f.sort}); store.set("rb-filters", state.f); render(); }}, "Clear filters") : null),
     h("div", {class:"fgroup"}, h("b", null, "Status"),
       [["draft", "Drafts" + (draftN ? ` (${draftN})` : "")], ["to-try", "To try"], ["made", "Made it"], ["favourite", "Favourite"]].map(([v, l]) => chip(l, state.f.made.includes(v), () => toggleIn("made", v)))),
+    h("div", {class:"fgroup"}, h("b", null, "Freezer"), chip("❄ Freezable", state.f.freezable, () => setF("freezable", !state.f.freezable))),
     h("div", {class:"fgroup"}, h("b", null, "Time"),
       TIME.map(t => chip(t.label, state.f.time === t.v, () => setF("time", state.f.time === t.v ? null : t.v)))),
     h("div", {class:"fgroup"}, h("b", null, "Difficulty"),
@@ -730,7 +920,8 @@ function renderList(){
       r.status === "draft" ? h("span", {class:"pill draft"}, "Draft") : null,
       r.made === "favourite" ? h("span", {class:"pill fav"}, "★ Favourite") : r.made === "made" ? h("span", {class:"pill"}, "Made it") : h("span", {class:"pill"}, "To try"),
       r.difficulty ? h("span", {class:"pill"}, r.difficulty[0].toUpperCase() + r.difficulty.slice(1)) : null,
-      r.total_minutes ? h("span", {class:"pill"}, fmtMins(r.total_minutes)) : null))));
+      r.total_minutes ? h("span", {class:"pill"}, fmtMins(r.total_minutes)) : null,
+      r.freezable ? h("span", {class:"pill cold"}, "❄ Freezable") : null))));
 }
 
 /* ---------- recipe view ---------- */
@@ -766,6 +957,7 @@ function recipeView(r){
     h("div", {class:"meta"},
       r.difficulty ? h("span", {class:"pill"}, r.difficulty[0].toUpperCase() + r.difficulty.slice(1)) : null,
       r.total_minutes ? h("span", {class:"pill"}, fmtMins(r.total_minutes)) : null,
+      r.freezable === true ? h("span", {class:"pill cold"}, "❄ Freezable") : r.freezable === false ? h("span", {class:"pill"}, "Not for the freezer") : null,
       src ? h("a", {href:src, target:"_blank", rel:"noopener"}, "Original recipe ↗") : null)));
 
   const actions = h("div", {class:"actions"},
@@ -805,7 +997,7 @@ function recipeView(r){
           return h("li", null, h("div", {class:"stepline"},
             h("span", null, s.text),
             s.wait_min_minutes ? h("span", {class:"wait"}, `Wait ${fmtMins(s.wait_min_minutes)}${s.wait_max_minutes ? "–" + fmtMins(s.wait_max_minutes) : ""}${s.cue ? ": " + s.cue : ""}`) : null,
-            tm ? h("button", {class:"btn timer", type:"button", onclick:() => addTimer(tm.secs, tm.label || (c.name || r.title))}, `⏱ ${fmtTime(tm.secs)}`) : null));
+            tm ? h("button", {class:"btn timer", type:"button", onclick:() => addTimer(tm.secs, tm.label || c.name || r.title, {recipe:r.title, max:tm.max})}, `⏱ ${tm.wait ? fmtMins(s.wait_min_minutes) : fmtTime(tm.secs)}`) : null));
         })))));
   });
   if (r.notes) el.append(h("div", {class:"notes"}, r.notes));
@@ -828,7 +1020,8 @@ function editDetails(r){
     h("div", {class:"row"},
       sel("Difficulty", "difficulty", r.difficulty, [["", "Not set"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]),
       inp("Serves", "servings", r.servings, "number", {min:"1", max:"100", inputmode:"numeric"}),
-      inp("Total time (minutes)", "total_minutes", r.total_minutes, "number", {min:"0", max:"10000", inputmode:"numeric"})),
+      inp("Total time (minutes)", "total_minutes", r.total_minutes, "number", {min:"0", max:"10000", inputmode:"numeric"}),
+      sel("Freezable", "freezable", r.freezable, [["", "Not set"], ["true", "Yes"], ["false", "No"]])),
     h("div", {class:"field"}, h("label", {for:"ed-description"}, "Description"),
       h("textarea", {id:"ed-description", name:"description", rows:"2", style:"min-height:70px"}, r.description || "")),
     inp("Tags (comma separated)", "tags", (r.tags || []).join(", ")),
@@ -848,6 +1041,7 @@ function editDetails(r){
       category:String(d.get("category")),
       difficulty:String(d.get("difficulty") || "") || null,
       servings:num("servings"), total_minutes:num("total_minutes"),
+      freezable:{true:true, false:false}[d.get("freezable")] ?? null,
       description:String(d.get("description") || "").trim(),
       tags:String(d.get("tags") || "").split(",").map(t => t.trim().toLowerCase()).filter(Boolean),
       source_url:String(d.get("source_url") || "").trim() || null,
@@ -1082,7 +1276,7 @@ function openCook(r){
   const layer = $("layer");
   const root = h("div", {class:"cook", role:"dialog", "aria-modal":"true", "aria-label":"Cook mode", style:`--cat:${catVar(r.category)}`});
   const close = () => { keepAwake(false); root.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = e => { if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(1); } else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") close(); };
+  const onKey = e => { if (document.querySelector(".sheet")) return; if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(1); } else if (e.key === "ArrowLeft") go(-1); else if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onKey);
   function go(d){ pos = Math.max(0, Math.min(flat.length - 1, pos + d)); store.set(key, pos); draw(); }
   function usedIngredients(c, text){
@@ -1098,20 +1292,19 @@ function openCook(r){
         h("div", {class:"t"}, h("b", null, r.title), h("span", null, `Step ${pos + 1} of ${flat.length}${wakeLock ? " · screen stays on" : ""}`)),
         h("button", {class:"btn", type:"button", onclick:close}, "Done")),
       h("div", {class:"bar"}, h("i", {style:`width:${(pos + 1) / flat.length * 100}%`})),
-      h("div", {"data-tray":""}),
       h("div", {class:"cook-body"},
         h("div", {class:"cook-comp"}, `${c.name || "Method"} · ${i + 1}/${n}`),
         h("div", {class:"cook-step", "aria-live":"polite"}, s.text),
         s.wait_min_minutes ? h("div", {class:"wait", style:"font-size:1.1rem"}, `Wait ${fmtMins(s.wait_min_minutes)}${s.wait_max_minutes ? "–" + fmtMins(s.wait_max_minutes) : ""}${s.cue ? ". Ready when: " + s.cue : ""}`) : null,
         used.length ? h("div", {class:"cook-ings"}, used.map(u => { const t = ingText(u, f); return h("span", null, (t.q ? t.q + " " : "") + t.item); })) : null,
-        tm ? h("div", null, h("button", {class:"btn timer", type:"button", style:"min-height:56px;font-size:1.15rem", onclick:() => addTimer(tm.secs, tm.label || c.name || "Timer")}, `⏱ Start ${fmtTime(tm.secs)} timer`)) : null,
-        s.wait_min_minutes && !tm ? h("div", null, h("button", {class:"btn timer", type:"button", onclick:() => addTimer(s.wait_min_minutes * 60, c.name || "Wait")}, `⏱ Remind me in ${fmtMins(s.wait_min_minutes)}`)) : null),
+        tm ? h("div", null, h("button", {class:"btn timer", type:"button", style:"min-height:56px;font-size:1.15rem", onclick:() => addTimer(tm.secs, tm.label || c.name || r.title, {recipe:r.title, max:tm.max})}, tm.wait ? `⏱ Remind me in ${fmtMins(s.wait_min_minutes)}` : `⏱ Start ${fmtTime(tm.secs)} timer`)) : null),
+      h("div", {"data-tray":""}),
       h("div", {class:"cook-nav"},
         h("button", {class:"btn", type:"button", disabled: pos === 0, onclick:() => go(-1)}, "← Back"),
         pos === flat.length - 1
           ? h("button", {class:"btn primary", type:"button", onclick:() => { store.set(key, 0); close(); toast("Enjoy!"); }}, "Finish")
           : h("button", {class:"btn primary", type:"button", onclick:() => go(1)}, "Next step →")));
-    renderTray();
+    renderTimers();
   }
   let sx = null;
   root.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, {passive:true});
@@ -1289,7 +1482,8 @@ function showReview(rec, out, s, existingId, how){
     h("div", {class:"banner" + (c.long.length || c.unused.length ? " warn" : "")}, h("div", null,
       h("b", null, `${c.steps} steps, ${c.timers} timer${c.timers === 1 ? "" : "s"}. `),
       c.long.length ? `${c.long.length} step${c.long.length > 1 ? "s" : ""} may be doing too much (marked below). ` : "No step looks too long. ",
-      c.unused.length ? `Not used in any step: ${c.unused.map(i => i.item).join(", ")}.` : "")),
+      c.unused.length ? `Not used in any step: ${c.unused.map(i => i.item).join(", ")}.` : "",
+      rec.freezable === true ? " Marked as freezable." : rec.freezable === false ? " Marked as not freezable." : "")),
     h("div", {class:"row"},
       h("div", {class:"field wide"}, h("label", {for:"revTitle"}, "Title"), titleIn),
       h("div", {class:"field"}, h("label", {for:"revCat"}, "Category"), catIn),
@@ -1342,8 +1536,7 @@ function render(){
   $("app").classList.toggle("reading", !!state.openId);
   main.replaceChildren(state.openId ? renderRecipeShell() : renderList());
   if (!!state.openId !== wasReading) window.scrollTo(0, 0);
-  if (!state.openId) main.prepend(h("div", {"data-tray":""}));
-  renderTray();
+  renderTimers();
 }
 $("q").addEventListener("input", e => { state.q = e.target.value.trim(); if (state.openId) state.openId = null; render(); });
 $("importBtn").addEventListener("click", openImport);
@@ -1358,7 +1551,7 @@ window.addEventListener("hashchange", () => { const m = /^#recipe-([a-z0-9]+)$/i
   render();
   const cached = saved.list();
   if (cached && cached.length){ state.recipes = cached; state.conn = "ok"; render(); }
-  if (WEB){ loadList(!!cached); return; }
+  if (WEB){ initPush(); loadList(!!cached); return; }
   const claude = window.claude;
   if (!claude || !claude.use){ if (!cached){ state.conn = "error"; state.connErr = {code:"not_granted"}; render(); } return; }
   claude.use("sample").then(s => { state.sample = s; });

@@ -1,6 +1,6 @@
 # Nibble
 
-The family recipe app: one place for the family's recipes, with a cook mode (timers, scaling, step-by-step), draft/live
+The family recipe app: one place for the family's recipes, with a cook mode (timers, scaling, step-by-step), a freezable filter, draft/live
 status, editing by hand, Gousto, web-page and pasted-text import.
 Formerly "Moominmamma's Kitchen" / "Family Recipe Box".
 
@@ -16,6 +16,7 @@ Nibble is a docker app on the author's own server (the "bee" apps platform: Cadd
 | Pasted recipe text to a draft (no AI) | `server/textparse.js` |
 | AI conversion of imports to the family format | `server/llm.js` |
 | The web app (single HTML file) | `public/nibble.html` |
+| Timer notifications (Web Push) and the service worker that shows them | `server/push.js`, `public/sw.js` |
 | Collections and access rules | `pocketbase/migrations/` |
 | Load exported recipes, add members | `scripts/import.js` |
 
@@ -23,6 +24,15 @@ Nibble is a docker app on the author's own server (the "bee" apps platform: Cadd
 
 Add a person in PocketBase's admin UI (`/_/`), collection `nibble_members`: their email and `viewer` (read), `editor`
 (also add and change) or `manager` (also delete). They then sign in with that Google account.
+
+## Timers
+
+Running timers show in a bar on every screen. Long waits get one too. For a locked phone there are two options:
+
+- **Notifications**: "Notify me on this device" in the timers panel. On an iPhone, Nibble must first be added to the Home
+  Screen. The server needs `DATA_DIR`, a folder that survives restarts (it holds the push keys and pending timers).
+- **Apple's Clock** (iPhone and iPad): make a shortcut named `Nibble Timer` whose one action is "Start Timer", with
+  "Shortcut Input" as the duration in seconds. "Ring on my iPhone" runs it. Nibble can't stop a timer started this way.
 
 ## API
 
@@ -43,5 +53,5 @@ review screen says which was used.
 
 ## Developing
 
-`npm ci`, `npm test`. Settings are environment variables: `PB_URL` (default `http://pocketbase:8090`), `PORT` (8000)
-and the `LLM_*` ones above. It expects to be behind HTTPS (the cookie is `Secure`) with the path left as `/nibble/...`.
+`npm ci`, `npm test`. Settings are environment variables: `PB_URL` (default `http://pocketbase:8090`), `PORT` (8000),
+`DATA_DIR` (timer notifications are off without it) and the `LLM_*` ones above. It expects to be behind HTTPS (the cookie is `Secure`) with the path left as `/nibble/...`.

@@ -10,8 +10,8 @@ export const DIFFICULTIES = ["easy", "medium", "hard"];
 export const ICONS = ["bowl", "pot", "pasta", "taco", "chicken", "cake", "loaf-cake", "muffin", "cookie", "bar", "bun", "cheesecake", "loaf", "boule", "ice-cream", "sorbet"];
 export { FORMAT_GUIDE };
 
-const TOP_FIELDS = ["category", "status", "made", "difficulty", "servings", "total_minutes", "source_url", "image_url", "description", "notes", "rating", "extra", "origin"];
-export const PATCHABLE = new Set(["title", "category", "status", "made", "difficulty", "servings", "total_minutes", "source_url", "image_url", "description", "notes", "rating", "tags", "extra"]);
+const TOP_FIELDS = ["category", "status", "made", "difficulty", "servings", "total_minutes", "freezable", "source_url", "image_url", "description", "notes", "rating", "extra", "origin"];
+export const PATCHABLE = new Set(["title", "category", "status", "made", "difficulty", "servings", "total_minutes", "freezable", "source_url", "image_url", "description", "notes", "rating", "tags", "extra"]);
 
 export class UserError extends Error {}
 
@@ -19,6 +19,13 @@ const tags = (t) => (Array.isArray(t) ? [...new Set(t.map((x) => String(x).trim(
 export const num = (v) => { if (v === null || v === undefined || v === "") return null; const f = Number(v); return Number.isFinite(f) ? f : null; };
 export const int = (v) => { const f = num(v); return f === null ? null : Math.round(f); };
 export const str = (v) => { if (v === null || v === undefined) return null; const s = String(v).trim(); return s || null; };
+/** true, false, or null for "nobody has said". */
+export function bool(v, field) {
+  if (v === null || v === undefined || v === "") return null;
+  if (v === true || v === "true") return true;
+  if (v === false || v === "false") return false;
+  throw new UserError(`${field} must be true or false (got ${JSON.stringify(v)})`);
+}
 export function choice(v, allowed, field, dflt = null) {
   if (v === null || v === undefined || v === "") return dflt;
   const s = String(v).trim().toLowerCase();
@@ -59,7 +66,7 @@ export function normalise(recipe) {
     status: choice(recipe.status, STATUSES, "status", "draft"),
     made: choice(recipe.made, MADE, "made", "to-try"),
     difficulty: choice(recipe.difficulty, DIFFICULTIES, "difficulty"),
-    servings: int(recipe.servings), total_minutes: int(recipe.total_minutes),
+    servings: int(recipe.servings), total_minutes: int(recipe.total_minutes), freezable: bool(recipe.freezable, "freezable"),
     source_url: str(recipe.source_url), image_url: str(recipe.image_url),
     description: String(recipe.description ?? ""), notes: String(recipe.notes ?? ""),
     rating: num(recipe.rating), extra: isObj(recipe.extra) ? recipe.extra : {}, origin: str(recipe.origin), components,
@@ -76,6 +83,7 @@ export function render(title, meta) {
   if (meta.servings) facts.push(`serves ${meta.servings}`);
   if (meta.total_minutes) facts.push(`${meta.total_minutes} minutes`);
   if (meta.difficulty) facts.push(meta.difficulty);
+  if (meta.freezable) facts.push("freezable");
   facts.push(meta.status);
   out.push(facts.join(" · "), "");
   if (meta.source_url) out.push(`Source: ${meta.source_url}`, "");
@@ -113,7 +121,7 @@ export function summary(r) {
   const m = r.metadata;
   const extra = Object.fromEntries(Object.entries(m.extra ?? {}).filter(([k]) => k === "cuisine" || k === "icon"));
   return { id: r.id, title: r.title, category: m.category ?? null, status: m.status ?? null, made: m.made ?? null, difficulty: m.difficulty ?? null,
-    servings: m.servings ?? null, total_minutes: m.total_minutes ?? null, source_url: m.source_url ?? null, rating: m.rating ?? null,
+    servings: m.servings ?? null, total_minutes: m.total_minutes ?? null, freezable: m.freezable ?? null, source_url: m.source_url ?? null, rating: m.rating ?? null,
     tags: r.tags, updated_at: r.updated_at, extra };
 }
 export function toRecipe(r) {

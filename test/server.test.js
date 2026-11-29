@@ -82,3 +82,12 @@ test("imports use the model, and fall back when it fails", async (t) => {
   model.mock.mockImplementation(async () => new Response("", { status: 401 }));
   assert.deepEqual((await parse())._import, { by: "reader", why: "The model service said 401." });
 });
+
+test("freezable is true, false or unset, and can be patched", async () => {
+  const saved = await (await api("editor", "recipe_save", { recipe })).json();
+  assert.equal(saved.freezable, null);
+  assert.equal((await (await api("editor", "recipe_patch", { id: saved.id, fields: { freezable: true } })).json()).freezable, true);
+  assert.equal((await (await api("viewer", "recipe_list")).json()).results[0].freezable, true);
+  assert.equal((await (await api("editor", "recipe_patch", { id: saved.id, fields: { freezable: false } })).json()).freezable, false);
+  assert.equal((await api("editor", "recipe_patch", { id: saved.id, fields: { freezable: "sometimes" } })).status, 400);
+});
