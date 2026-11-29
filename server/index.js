@@ -12,7 +12,7 @@ import { TOOLS } from "./tools.js";
 
 webfetch.addAdapter("gousto", gousto.matches, gousto.fetchGousto);
 const PUBLIC = new URL("../public/", import.meta.url);
-const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8",
+const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/sw.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8",
   "/manifest.webmanifest": "application/manifest+json", "/icons/icon.svg": "image/svg+xml", "/icons/icon-32.png": "image/png", "/icons/apple-touch-icon.png": "image/png",
   "/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png", "/icons/icon-maskable-512.png": "image/png" };
 const LEVEL = { viewer: 1, editor: 2, manager: 3 };
@@ -113,7 +113,7 @@ function tools(env, store) {
   };
 }
 
-export function createApp({ pb, env = {} }) {
+export function createApp({ pb, env = {}, push = null }) {
   return async function handle(request) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -150,6 +150,23 @@ export function createApp({ pb, env = {} }) {
       const boot = JSON.stringify({ web: true, user: who.email, role: who.role, canEdit: LEVEL[who.role] >= NEED.write, canDelete: LEVEL[who.role] >= NEED.delete, apiBase: "/nibble/api/" }).replaceAll("<", "\\u003c");
       const page = await readFile(new URL("nibble.html", PUBLIC), "utf8");
       return respond(page.replace("<!--WEB-BOOT-->", () => `<script>window.NIBBLE_APP=${boot};</script>`), 200, "text/html; charset=utf-8", signedIn(who.token));
+    }
+
+    // Timer notifications for the page (not a recipe tool, so agents don't see it).
+    if (sub === "/push" && method === "POST") {
+      const who = await pb.identify(token);
+      if (!who?.role) return err("needs_reauth", "Sign in again.", 401);
+      if (!isJson) return err("bad_request", "JSON only.", 415);
+      if (!push) return err("tool_error", "Notifications aren't set up on this server.", 503);
+      const args = await readBody();
+      if (args?.action === "key") return json({ publicKey: push.publicKey });
+      if (args?.action !== "sync") return err("bad_request", "Unknown action.", 400);
+      try { return json(push.sync(who.email, args.subscription, args.timers)); }
+      catch (e) {
+        if (e instanceof UserError) return err("tool_error", e.message, 400);
+        console.error("nibble push error", e?.message);
+        return err("tool_error", "Something went wrong.", 502);
+      }
     }
 
     const m = /^\/api\/([a-z_]+)$/.exec(sub);

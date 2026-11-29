@@ -1,13 +1,21 @@
 // Runs Nibble.
 //   PB_URL        the platform's PocketBase (default http://pocketbase:8090)
 //   PORT          default 8000
+//   DATA_DIR      a folder that survives restarts; needed for timer notifications
 //   LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT   optional model for imports (see llm.js)
 import { createServer } from "node:http";
 import { createApp } from "./index.js";
 import { createPocketBase } from "./store.js";
+import { createPush } from "./push.js";
 
 const { PB_URL = "http://pocketbase:8090", PORT = "8000" } = process.env;
-const handle = createApp({ pb: createPocketBase({ url: PB_URL }), env: process.env });
+let push = null;
+if (process.env.DATA_DIR) {
+  // A bad folder must not take the recipes down with it.
+  try { push = createPush({ dir: process.env.DATA_DIR }); push.start(); }
+  catch (e) { console.error("Timer notifications are off:", e.message); }
+}
+const handle = createApp({ pb: createPocketBase({ url: PB_URL }), env: process.env, push });
 
 const server = createServer(async (req, res) => {
   try {
