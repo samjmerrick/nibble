@@ -9,12 +9,16 @@
   <link rel="apple-touch-icon" href="/nibble/icons/apple-touch-icon.png">
   <link rel="manifest" href="/nibble/manifest.webmanifest">
   <meta name="apple-mobile-web-app-title" content="Nibble">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700&family=Young+Serif&display=swap">
   <style>
-    :root { --bg: #fbf6ea; --fg: #22303a; --accent: #2f6f8f; color-scheme: light; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #131c22; --fg: #eee6d6; --accent: #7fbbd6; color-scheme: dark; } }
-    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 17px/1.5 system-ui, sans-serif; }
+    :root { --bg: #f6f0e6; --fg: #2a2420; --muted: #7d7266; --accent: #4f6b4b; --accent-fg: #fff; color-scheme: light; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #1b1815; --fg: #f3ece2; --muted: #b2a596; --accent: #9cc290; --accent-fg: #14200f; color-scheme: dark; } }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 17px/1.5 "Figtree", system-ui, sans-serif; }
     main { width: min(20rem, 100% - 32px); text-align: center; }
-    button { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
+    h1 { font: 400 2.2rem/1.2 "Young Serif", Georgia, serif; margin: 8px 0 0; }
+    p { color: var(--muted); }
+    button { width: 100%; min-height: 54px; border: 0; border-radius: 14px; background: var(--accent); color: var(--accent-fg); font: 400 1.1rem "Young Serif", Georgia, serif; cursor: pointer; }
     button:disabled { opacity: .6; }
   </style>
 </head>
