@@ -5,8 +5,8 @@
   "id": "/nibble/",
   "start_url": "/nibble/",
   "scope": "/nibble/",
-  "background_color": "#f6f3ea",
-  "theme_color": "#2c6487",
+  "background_color": "#f6f0e6",
+  "theme_color": "#4f6b4b",
   "icons": [
     {
       "src": "/nibble/icons/icon-192.png",
