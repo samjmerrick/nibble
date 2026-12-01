@@ -1648,8 +1648,8 @@ function showReview(rec, out, s, existingId, how){
   const howNote = !how ? null : h("p", {class:"progress", style:"margin:0 0 10px"},
     how.by === "reader" ? "Read by Nibble without AI: steps are as written, so check them before saving." :
     how.by === "page" ? "Taken from the page's own recipe data without AI: steps are as written, so check them before saving." :
-    `Converted by ${how.by}. Check the quantities before saving.`,
-    how.why ? ` (The AI model wasn't available: ${how.why})` : "");
+    how.by === "claude" ? "Converted by Claude. Check the quantities before saving." : `Converted by ${how.by}. Check the quantities before saving.`,
+    how.why ? ` (Claude wasn't available: ${how.why})` : "");
   const titleIn = h("input", {id:"revTitle", value: rec.title});
   const catIn = h("select", {id:"revCat"}, CATS.map(cat => h("option", {value:cat.id, selected: cat.id === rec.category}, cat.label)));
   const servIn = h("input", {id:"revServ", type:"number", min:"1", value: rec.servings || ""});

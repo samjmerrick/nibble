@@ -2,7 +2,7 @@
 //   PB_URL        the platform's PocketBase (default http://pocketbase:8090)
 //   PORT          default 8000
 //   DATA_DIR      a folder that survives restarts; needed for timer notifications
-//   LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_TIMEOUT   optional model for imports (see llm.js)
+//   NIBBLE_AI=off, CLAUDE_BIN, CLAUDE_MODEL, LLM_TIMEOUT   Claude CLI settings for imports (see llm.js)
 import { createServer } from "node:http";
 import { createApp } from "./index.js";
 import { createPocketBase } from "./store.js";
