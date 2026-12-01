@@ -1,6 +1,8 @@
 FROM node:22-slim
 ENV NODE_ENV=production
 WORKDIR /app
+# The Claude command line tool does the AI imports (see README, "Imports and AI").
+RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 COPY server/ server/

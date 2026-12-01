@@ -50,13 +50,26 @@ Agents use the same tools through the platform's MCP server (`/mcp`), which read
 
 ## Imports and AI
 
-"From a link" and "Paste text" are converted into the family format (shop-searchable ingredient names, one task per step, timers, grams) by a language
-model when `LLM_API_KEY` is set: any OpenAI-compatible endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT`;
-OpenRouter's free models by default). The answer is checked before it is shown. With no key, or when the model fails,
-Nibble falls back to its own reader (pasted text) or the page's recipe data (links), keeping the steps as written; the
-review screen says which was used.
+"From a link" and "Paste text" are converted into the family format (shop-searchable ingredient names, one task per step, timers, grams) by
+Claude, through the Claude command line tool (`claude -p`) running on the server. It uses the owner's Claude subscription, so
+there is no model API key to get or pay for. The answer is checked before it is shown. If Claude can't be reached (not signed in,
+a usage limit, a timeout, or the tool missing), Nibble falls back to its own reader (pasted text) or the page's recipe data
+(links), keeping the steps as written; the review screen says which was used and why Claude wasn't.
+
+Setup on the server (once):
+
+1. The Dockerfile installs the `claude` tool in the image. Outside Docker, install it with `npm install -g @anthropic-ai/claude-code`.
+2. Keep its sign-in across restarts: give the `nibble` service a volume at `/home/node/.claude` (the app runs as `node`).
+   Outside Docker it uses the running user's `~/.claude`.
+3. Sign in once with the owner's Claude account: `docker exec -it -u node <nibble container> claude`, then `/login`
+   (or just run `claude` and `/login` as the app's user outside Docker).
+4. Try an import. If the review screen says "Claude isn't signed in", repeat step 3.
+
+Optional settings: `CLAUDE_MODEL` (a model name; the tool's default otherwise), `CLAUDE_BIN` (path to the tool),
+`LLM_TIMEOUT` (seconds, default 90), and `NIBBLE_AI=off` to use only the plain reader. These imports are the only AI feature in
+Nibble; nothing else needs a model key.
 
 ## Developing
 
 `npm ci`, `npm test`. Settings are environment variables: `PB_URL` (default `http://pocketbase:8090`), `PORT` (8000),
-`DATA_DIR` (timer notifications are off without it) and the `LLM_*` ones above. It expects to be behind HTTPS (the cookie is `Secure`) with the path left as `/nibble/...`.
+`DATA_DIR` (timer notifications are off without it) and the Claude settings above. It expects to be behind HTTPS (the cookie is `Secure`) with the path left as `/nibble/...`.

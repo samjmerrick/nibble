@@ -1,6 +1,9 @@
 // Routes and role checks with a stand-in for PocketBase, and the page reader and address guard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp } from "../server/index.js";
 import { checkUrl, isPublic, parsePage } from "../server/webfetch.js";
 
@@ -13,7 +16,7 @@ const store = {
   delete: async (id) => { rows.delete(id); return { deleted: id }; },
 };
 const pb = { identify: async (token) => token ? { token, email: `${token}@example.com`, role: token === "stranger" ? null : token } : null, recipes: () => store };
-const app = createApp({ pb });
+const app = createApp({ pb, env: { NIBBLE_AI: "off" } });
 const send = (path, { as, body, method = body ? "POST" : "GET", headers = {} } = {}) => app(new Request(`http://localhost${path}`, {
   method, headers: { ...(as ? { cookie: `nibble_session=${as}` } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body) }));
 const api = (as, tool, body = {}) => send(`/nibble/api/${tool}`, { as, body });
@@ -67,20 +70,31 @@ test("every tool offered over MCP exists in the API", async () => {
 
 const pasted = "Toast\nServes 1\nIngredients\n1 slice bread\nMethod\nToast the bread.";
 
-test("pasted text imports with Nibble's own reader when there is no model", async () => {
-  const r = await (await api("editor", "recipe_parse_text", { text: pasted })).json();
+test("pasted text imports with Nibble's own reader when AI is off", async () => {
+  const off = createApp({ pb, env: { NIBBLE_AI: "off" } });
+  const r = await (await off(new Request("http://localhost/nibble/api/recipe_parse_text", {
+    method: "POST", headers: { cookie: "nibble_session=editor", "content-type": "application/json" }, body: JSON.stringify({ text: pasted }) }))).json();
   assert.deepEqual([r.title, r._import], ["Toast", { by: "reader" }]);
 });
 
-test("imports use the model, and fall back when it fails", async (t) => {
-  const withModel = createApp({ pb, env: { LLM_API_KEY: "k", LLM_BASE_URL: "https://model.example/v1" } });
-  const parse = async () => (await withModel(new Request("http://localhost/nibble/api/recipe_parse_text", {
-    method: "POST", headers: { cookie: "nibble_session=editor", "content-type": "application/json" }, body: JSON.stringify({ text: pasted }) }))).json();
+test("imports use Claude, and fall back when it fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fakeclaude-"));
+  const bin = join(dir, "claude");
   const answer = JSON.stringify({ title: "Model toast", category: "meals", components: [{ name: "", ingredients: ["Bread"], steps: ["Toast it."] }] });
-  const model = t.mock.method(globalThis, "fetch", async () => Response.json({ model: "m1", choices: [{ message: { content: answer } }] }));
-  assert.deepEqual((await parse())._import, { by: "m1" });
-  model.mock.mockImplementation(async () => new Response("", { status: 401 }));
-  assert.deepEqual((await parse())._import, { by: "reader", why: "The model service said 401." });
+  const script = (body) => writeFileSync(bin, `#!/bin/sh\ncat >/dev/null\n${body}\n`, { mode: 0o755 });
+  const parse = async (env) => (await createApp({ pb, env: { CLAUDE_BIN: bin, ...env } })(new Request("http://localhost/nibble/api/recipe_parse_text", {
+    method: "POST", headers: { cookie: "nibble_session=editor", "content-type": "application/json" }, body: JSON.stringify({ text: pasted }) }))).json();
+  try {
+    script(`echo '${JSON.stringify({ is_error: false, result: answer })}'`);
+    assert.deepEqual((await parse())._import, { by: "claude" });
+    script(`echo '{"is_error":true,"result":"Not logged in · Please run /login"}'; exit 1`);
+    assert.deepEqual((await parse())._import, { by: "reader", why: "Claude isn't signed in on the server." });
+    script(`echo '{"is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`);
+    assert.deepEqual((await parse())._import, { by: "reader", why: "Claude's usage limit has been reached for now." });
+    script("sleep 5");
+    assert.match((await parse({ LLM_TIMEOUT: "0.2" }))._import.why, /took longer/);
+    assert.deepEqual((await parse({ CLAUDE_BIN: join(dir, "missing") }))._import, { by: "reader", why: "Claude isn't installed on the server." });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("freezable is true, false or unset, and can be patched", async () => {
