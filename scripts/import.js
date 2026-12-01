@@ -2,6 +2,7 @@
 //   PB_URL=http://127.0.0.1:8768 PB_EMAIL=<superuser> PB_PASSWORD=... node scripts/import.js recipes.json [email=role ...]
 // The file is a JSON array of { id, title, tags, content, metadata, created_at, updated_at }.
 import { readFileSync } from "node:fs";
+import { properTitle } from "../server/recipe.js";
 
 const { PB_URL = "http://127.0.0.1:8768", PB_EMAIL, PB_PASSWORD } = process.env;
 const [file, ...members] = process.argv.slice(2);
@@ -18,7 +19,7 @@ token = (await api("_superusers/auth-with-password", "POST", { identity: PB_EMAI
 
 let added = 0, updated = 0;
 for (const { id, title, tags, content, metadata, created_at, updated_at } of JSON.parse(readFileSync(file, "utf8"))) {
-  const rec = { id, title, tags, content, metadata, created_at, updated_at };
+  const rec = { id, title: properTitle(title), tags, content, metadata, created_at, updated_at };
   if (await api(`nibble_recipes/records/${id}`)) { await api(`nibble_recipes/records/${id}`, "PATCH", rec); updated++; }
   else { await api("nibble_recipes/records", "POST", rec); added++; }
 }

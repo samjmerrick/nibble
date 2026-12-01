@@ -35,6 +35,30 @@ export function choice(v, allowed, field, dflt = null) {
 const dropNull = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 
+// Proper case for titles. Joining words stay lower case unless they start the title.
+const JOINING = ["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "n", "nor", "of", "on", "or", "per", "the", "to", "via", "vs", "with"];
+// Capitalised even when the whole title was typed in one case.
+const ABBREVIATIONS = ["BBQ", "BLT", "KFC", "NYC", "UK", "USA", "XO"];
+export function properTitle(title) {
+  const text = String(title).trim();
+  // With no lower case at all, the capitals say nothing about which words are abbreviations.
+  const shouting = text === text.toUpperCase();
+  let first = true;
+  return (shouting ? text.toLowerCase() : text).replace(/[^\s\-\/]+/g, (word) => {
+    const starts = first;
+    first = false;
+    const bare = word.replace(/^[("'‘“\[]+|[)"'’”\],.:;!?]+$/g, "");
+    const abbreviation = ABBREVIATIONS.filter((a) => a === bare.toUpperCase())[0];
+    if (abbreviation) return word.replace(bare, abbreviation);
+    if (!starts && JOINING.indexOf(bare.toLowerCase()) >= 0) return word.toLowerCase();
+    // Quantities such as "100g" or "2nd" have no first letter to raise.
+    const at = word.split("").findIndex((c) => /[0-9]/.test(c) || c.toLowerCase() !== c.toUpperCase());
+    // A capital further in (McVitie's, PB) was typed on purpose.
+    if (at < 0 || /[0-9]/.test(word[at]) || word.slice(at + 1) !== word.slice(at + 1).toLowerCase()) return word;
+    return word.slice(0, at) + word[at].toUpperCase() + word.slice(at + 1);
+  });
+}
+
 export function normalise(recipe) {
   if (!isObj(recipe)) throw new UserError("recipe must be an object");
   const title = str(recipe.title);
@@ -71,7 +95,7 @@ export function normalise(recipe) {
     description: String(recipe.description ?? ""), notes: String(recipe.notes ?? ""),
     rating: num(recipe.rating), extra: isObj(recipe.extra) ? recipe.extra : {}, origin: str(recipe.origin), components,
   };
-  return { title, tags: tags(recipe.tags), meta };
+  return { title: properTitle(title), tags: tags(recipe.tags), meta };
 }
 
 const fmtNum = (x) => (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6))));
