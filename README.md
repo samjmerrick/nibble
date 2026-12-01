@@ -25,6 +25,11 @@ Nibble is a docker app on the author's own server (the "bee" apps platform: Cadd
 Add a person in PocketBase's admin UI (`/_/`), collection `nibble_members`: their email and `viewer` (read), `editor`
 (also add and change) or `manager` (also delete). They then sign in with that Google account.
 
+## Titles
+
+Saved titles are put in proper case ("Chicken and Leek Pie with Mash"), whether they come from the page, an import or an
+agent: `properTitle` in `server/recipe.js`.
+
 ## Timers
 
 Running timers show in a bar on every screen. Long waits get one too. For a locked phone there are two options:
