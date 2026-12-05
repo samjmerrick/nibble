@@ -38,10 +38,14 @@ function claudeError(text) {
   return "Claude couldn't answer.";
 }
 
-async function complete(env, text) {
+// A string prompt goes in as plain text; a list of content blocks (text and images) goes in as one stream-json message.
+async function complete(env, content) {
   const timeout = Number(env.LLM_TIMEOUT ?? 90);
   const bin = (env.CLAUDE_BIN ?? "claude").trim() || "claude";
-  const args = ["-p", "--output-format", "json", "--no-session-persistence", "--tools", "", "--disable-slash-commands", "--strict-mcp-config"];
+  const blocks = Array.isArray(content);
+  const args = ["-p", "--output-format", blocks ? "stream-json" : "json", "--no-session-persistence", "--tools", "", "--disable-slash-commands", "--strict-mcp-config"];
+  if (blocks) args.push("--input-format", "stream-json", "--verbose");
+  const text = blocks ? JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n" : content;
   if (env.CLAUDE_MODEL?.trim()) args.push("--model", env.CLAUDE_MODEL.trim());
   const [code, out, err, failed] = await new Promise((resolve) => {
     let out = "", err = "", done = false;
@@ -58,8 +62,13 @@ async function complete(env, text) {
   });
   if (failed === "timeout") throw new LlmError(`Claude took longer than ${timeout} seconds.`);
   if (failed === "spawn") throw new LlmError("Claude isn't installed on the server.");
-  let d;
-  try { d = JSON.parse(out); } catch { d = null; }
+  let d = null;
+  if (blocks) {
+    // stream-json: one event per line; the answer is the last "result" event.
+    for (const line of out.split("\n").reverse()) {
+      try { const e = JSON.parse(line); if (e?.type === "result") { d = e; break; } } catch { /* not an event */ }
+    }
+  } else { try { d = JSON.parse(out); } catch { d = null; } }
   if (code !== 0 || !d || d.is_error) throw new LlmError(claudeError(`${d?.result ?? ""} ${err} ${out}`.slice(0, 2000)));
   if (typeof d.result !== "string") throw new LlmError("Claude sent an unexpected answer.");
   return [d.result, "claude"];
@@ -74,4 +83,30 @@ export async function convert(env, label, payload) {
   try { R.normalise(rec); } catch (e) { if (e instanceof R.UserError) throw new LlmError(`Claude's recipe wasn't usable: ${e.message}`); throw e; }
   if (!(rec.components ?? []).some((c) => c && typeof c === "object" && ((c.steps ?? []).length || (c.ingredients ?? []).length))) throw new LlmError("Claude's recipe had no ingredients or steps.");
   return [rec, model];
+}
+
+// Reading a photo: the error keeps whatever text Claude did manage to read, so the page can offer it for pasting.
+export class PhotoError extends LlmError {
+  constructor(message, text = "") { super(message); this.text = text; }
+}
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const photoPrompt =
+  "The image is a photo of a page from a cookbook, taken on a phone. It may be turned sideways or upside down, or at an angle: read it the right way up.\n" +
+  "Transcribe the recipe on it exactly as printed: the title, servings and times, every ingredient with its quantity and measure, and every step of the method in order. " +
+  "Keep the headings (Ingredients, Method, and sub-headings such as \"For the sauce\"), one ingredient per line and one step per line. Leave out page numbers, other recipes and anything that is not part of this recipe. Do not add, convert or guess anything.\n" +
+  'Reply with ONLY one JSON object: {"readable": true or false, "reason": "", "text": "the recipe text"}. ' +
+  'Set readable to false, and say why in reason in one short plain sentence (for example "The photo is too blurry to read the quantities." or "There is no recipe on this page."), when there is no recipe in the photo or you cannot read its ingredients and steps; still put any text you could read in text.';
+
+// The recipe's text from a photo. image is { data (base64), media_type }.
+export async function readPhoto(env, { data, media_type }) {
+  if (!enabled(env)) throw new PhotoError("Reading photos needs Claude, which is switched off here.");
+  let answer;
+  try { [answer] = await complete(env, [{ type: "image", source: { type: "base64", media_type, data } }, { type: "text", text: photoPrompt }]); }
+  catch (e) { if (e instanceof LlmError && !(e instanceof PhotoError)) throw new PhotoError(e.message); throw e; }
+  let o;
+  try { o = extractJson(answer); } catch { throw new PhotoError("Claude's reading of the photo wasn't usable.", answer.trim().slice(0, 40000)); }
+  const text = typeof o.text === "string" ? o.text.trim().slice(0, 40000) : "";
+  if (o.readable === false || !text) throw new PhotoError(String(o.reason ?? "").trim() || "Claude couldn't read a recipe in that photo.", text);
+  return text;
 }

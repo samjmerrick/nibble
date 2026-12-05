@@ -1,7 +1,7 @@
 // Routes and role checks with a stand-in for PocketBase, and the page reader and address guard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/index.js";
@@ -104,4 +104,33 @@ test("freezable is true, false or unset, and can be patched", async () => {
   assert.equal((await (await api("viewer", "recipe_list")).json()).results[0].freezable, true);
   assert.equal((await (await api("editor", "recipe_patch", { id: saved.id, fields: { freezable: false } })).json()).freezable, false);
   assert.equal((await api("editor", "recipe_patch", { id: saved.id, fields: { freezable: "sometimes" } })).status, 400);
+});
+
+test("photo imports: Claude reads the text, and an unreadable photo keeps what was read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fakeclaude-"));
+  const bin = join(dir, "claude"), input = join(dir, "input"), argv = join(dir, "argv");
+  const reply = (o) => writeFileSync(bin, `#!/bin/sh\necho "$@" >'${argv}'\ncat >'${input}'\necho '{"type":"system"}'\nprintf '%s\\n' '${JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(o) })}'\n`, { mode: 0o755 });
+  const image = "data:image/jpeg;base64," + Buffer.from("not really a jpeg").toString("base64");
+  const read = async (as, body, env = {}) => {
+    const res = await createApp({ pb, env: { CLAUDE_BIN: bin, ...env } })(new Request("http://localhost/nibble/api/recipe_read_photo", {
+      method: "POST", headers: { cookie: `nibble_session=${as}`, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    return [res.status, await res.json()];
+  };
+  try {
+    reply({ readable: true, reason: "", text: pasted });
+    assert.equal((await read("viewer", { image }))[0], 403);
+    assert.deepEqual(await read("editor", { image }), [200, { text: pasted }]);
+    const sent = JSON.parse(readFileSync(input, "utf8"));
+    assert.deepEqual(sent.message.content[0], { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image.split(",")[1] } });
+    assert.match(sent.message.content[1].text, /right way up/);
+    assert.match(readFileSync(argv, "utf8"), /--input-format stream-json/);
+
+    reply({ readable: false, reason: "The photo is too blurry to read the quantities.", text: "Toast\nMethod\nToast the bread." });
+    assert.deepEqual(await read("editor", { image }), [400, { error: { code: "unreadable", message: "The photo is too blurry to read the quantities.", text: "Toast\nMethod\nToast the bread." } }]);
+    assert.deepEqual((await read("editor", { image }, { NIBBLE_AI: "off" }))[1].error, { code: "unreadable", message: "Reading photos needs Claude, which is switched off here.", text: "" });
+    assert.equal((await read("editor", { image }, { CLAUDE_BIN: join(dir, "missing") }))[1].error.message, "Claude isn't installed on the server.");
+    assert.equal((await read("editor", { image: "data:image/gif;base64,R0lG" }))[1].error.code, "tool_error");
+    assert.equal((await read("editor", { image: "https://example.com/a.jpg" }))[1].error.code, "tool_error");
+    assert.equal((await read("editor", { image: "data:image/jpeg;base64," + "A".repeat(7_000_000) }))[1].error.message, "That photo is too large. Try a smaller one.");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

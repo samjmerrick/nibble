@@ -22,9 +22,11 @@ const server = createServer(async (req, res) => {
     if (req.url === "/healthz") return res.writeHead(200).end("ok");
     const chunks = [];
     let size = 0;
+    // Photos for import are bigger than anything else sent here.
+    const limit = req.url === "/nibble/api/recipe_read_photo" ? 8_000_000 : 1_000_000;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 1_000_000) return res.writeHead(413).end();
+      if (size > limit) return res.writeHead(413).end();
       chunks.push(chunk);
     }
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(chunks);
