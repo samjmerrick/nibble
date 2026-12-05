@@ -15,6 +15,8 @@ const PUBLIC = new URL("../public/", import.meta.url);
 const FILES = { "/login.html": "text/html; charset=utf-8", "/login.js": "text/javascript; charset=utf-8", "/sw.js": "text/javascript; charset=utf-8", "/vendor/pocketbase-0.29.0.umd.js": "text/javascript; charset=utf-8",
   "/manifest.webmanifest": "application/manifest+json", "/icons/icon.svg": "image/svg+xml", "/icons/icon-32.png": "image/png", "/icons/apple-touch-icon.png": "image/png",
   "/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png", "/icons/icon-maskable-512.png": "image/png" };
+// Base64 length of the largest photo Claude takes (5 MB). The page shrinks photos well below this.
+export const MAX_PHOTO = Math.floor(5 * 1024 * 1024 / 3) * 4;
 const LEVEL = { viewer: 1, editor: 2, manager: 3 };
 const NEED = { read: 1, write: 2, delete: 3 };
 const COOKIE = "nibble_session";
@@ -22,7 +24,7 @@ const COOKIE = "nibble_session";
 const HEADERS = { "X-Frame-Options": "DENY", "Cache-Control": "no-store", "Referrer-Policy": "same-origin" };
 const respond = (body, status, type, extra = {}) => new Response(body, { status, headers: { ...HEADERS, ...(type ? { "Content-Type": type } : {}), ...extra } });
 const json = (body, status = 200, extra) => respond(JSON.stringify(body), status, "application/json", extra);
-const err = (code, message, status) => json({ error: { code, message } }, status);
+const err = (code, message, status, extra = {}) => json({ error: { code, message, ...extra } }, status);
 const redirect = (location, status = 302, extra) => respond(null, status, null, { Location: location, ...extra });
 const cookie = (value, maxAge) => `${COOKIE}=${value}; Path=/nibble; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 // As long as a PocketBase token lasts (5 days); every visit to the page renews it.
@@ -83,6 +85,15 @@ function tools(env, store) {
     }
     return imported(textparse.parseText(text, source_url), "reader", why);
   };
+  // Step one of a photo import: the recipe's text, which the page then converts with recipe_parse_text (two calls,
+  // so neither runs past the proxy's time limit, and the text read so far survives a failure).
+  const recipe_read_photo = async ({ image }) => {
+    const m = /^data:(image\/[a-z]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(typeof image === "string" ? image : "");
+    if (!m) throw new UserError("Choose a photo first.");
+    if (!llm.PHOTO_TYPES.includes(m[1])) throw new UserError("That kind of image can't be read. Use a JPEG, PNG or WebP photo.");
+    if (m[2].length > MAX_PHOTO) throw new UserError("That photo is too large. Try a smaller one.");
+    return { text: await llm.readPhoto(env, { media_type: m[1], data: m[2] }) };
+  };
   const fromStructured = (st, page) => ({
     title: st.name || page.title || "Untitled recipe", category: "meals", status: "draft", description: st.description || "",
     servings: R.int((String(st.yield ?? "").match(/\d+/) ?? [null])[0]), total_minutes: st.total_minutes ?? null,
@@ -109,7 +120,7 @@ function tools(env, store) {
   return {
     recipe_format_guide: ["read", recipe_format_guide], recipe_list: ["read", recipe_list], recipe_get: ["read", recipe_get],
     recipe_save: ["write", recipe_save], recipe_patch: ["write", recipe_patch], recipe_delete: ["delete", recipe_delete],
-    recipe_fetch_page: ["write", recipe_fetch_page], recipe_parse_text: ["write", recipe_parse_text], recipe_import_page: ["write", recipe_import_page],
+    recipe_fetch_page: ["write", recipe_fetch_page], recipe_parse_text: ["write", recipe_parse_text], recipe_read_photo: ["write", recipe_read_photo], recipe_import_page: ["write", recipe_import_page],
   };
 }
 
@@ -183,6 +194,7 @@ export function createApp({ pb, env = {}, push = null }) {
     catch (e) {
       if (e instanceof NotFound) return err("bad_request", e.message, 404);
       if (e instanceof Forbidden) return err("tool_error", e.message, 403);
+      if (e instanceof llm.PhotoError) return err("unreadable", e.message.slice(0, 300), 400, { text: e.text });
       if (e instanceof UserError || e instanceof llm.LlmError) return err("tool_error", e.message.slice(0, 300), 400);
       console.error("nibble error", e?.message);
       return err("tool_error", "Something went wrong.", 502);

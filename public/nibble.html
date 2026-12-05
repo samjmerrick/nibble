@@ -1564,12 +1564,33 @@ function sheet(title, ...content){
   return {root, close, body: root.querySelector(".wrap")};
 }
 
+/* A phone photo, shrunk to at most 2000px on its long side as a JPEG data URL. Browsers draw images the way
+   their EXIF says is up, so the result is the right way round. */
+async function shrinkPhoto(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { throw {code:"unreadable", message:"That file isn't a photo this browser can open. Try a JPEG or PNG."}; }
+    let scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    for (let q = 0.85; ; q -= 0.15){
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL("image/jpeg", q);
+      if (data.length < 4500000) return data;
+      if (q < 0.6){ scale *= 0.75; q = 1; }
+    }
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function openImport(){
   let mode = "link";
+  let pasteText = "";
   const area = h("div");
   const s = sheet("Add a recipe", area);
   const draw = () => {
-    const seg = h("div", {class:"seg", role:"tablist"}, (WEB ? [["link","From a link"],["text","Paste text"]] : [["link","From a link"],["text","Paste text"],["photo","From a photo"]]).map(([id, label]) =>
+    const seg = h("div", {class:"seg", role:"tablist"}, [["link","From a link"],["text","Paste text"],["photo","Photo"]].map(([id, label]) =>
       h("button", {class:"tab", type:"button", role:"tab", "aria-selected": String(mode === id), onclick:() => { mode = id; draw(); }}, label)));
     const out = h("div");
     let form;
@@ -1579,12 +1600,13 @@ function openImport(){
         h("button", {class:"btn primary", type:"submit"}, "Read the recipe"));
     } else if (mode === "text"){
       form = h("form", null,
-        h("div", {class:"field"}, h("label", {for:"impText"}, "Recipe text"), h("textarea", {id:"impText", required:true, placeholder: WEB ? "Title on the first line, then an \u201cIngredients\u201d list (one per line) and a \u201cMethod\u201d (one step per line)" : "Paste the ingredients and method here"})),
+        h("div", {class:"field"}, h("label", {for:"impText"}, "Recipe text"), h("textarea", {id:"impText", required:true, text: pasteText, placeholder: WEB ? "Title on the first line, then an \u201cIngredients\u201d list (one per line) and a \u201cMethod\u201d (one step per line)" : "Paste the ingredients and method here"})),
         h("div", {class:"field"}, h("label", {for:"impSrc"}, "Where it's from (optional)"), h("input", {id:"impSrc", type:"url", placeholder:"https://…"})),
         h("button", {class:"btn primary", type:"submit"}, "Convert the recipe"));
     } else {
       form = h("form", null,
-        h("div", {class:"field"}, h("label", {for:"impPhoto"}, "Photo of a recipe page"), h("input", {id:"impPhoto", type:"file", accept:"image/jpeg,image/png,image/webp", required:true})),
+        h("div", {class:"field"}, h("label", {for:"impPhoto"}, "Photo of a recipe page"), h("input", {id:"impPhoto", type:"file", accept: WEB ? "image/*" : "image/jpeg,image/png,image/webp", required:true})),
+        WEB && h("p", {class:"progress", style:"margin:-4px 0 12px"}, "Take a photo of the page, or choose one. Get the whole recipe in, flat and well lit."),
         h("button", {class:"btn primary", type:"submit"}, "Read the photo"));
     }
     form.addEventListener("submit", e => { e.preventDefault(); runImport(mode, form, out); });
@@ -1630,6 +1652,19 @@ function openImport(){
         prog.textContent = "Claude is converting the recipe…";
         rec = await state.sample.json(convertPrompt(g, "Recipe text", text), {signal: ctl.signal, cache:false});
         }
+      } else if (WEB){
+        /* Nibble reads the photo's text with Claude, then converts that text like pasted text. */
+        const file = form.querySelector("#impPhoto").files[0];
+        prog.textContent = "Preparing the photo…";
+        const image = await shrinkPhoto(file);
+        prog.textContent = "Claude is reading the photo… this can take up to a minute.";
+        let text;
+        try { ({text} = await call("recipe_read_photo", {image})); }
+        catch (e){ throw {code:"photo", message: e && (e.code === "unreadable" || e.code === "tool_error") ? (e.message || "") : connCopy(e)[1], text: (e && e.text) || ""}; }
+        pasteText = text;
+        prog.textContent = "Read the photo. Converting the recipe… this can take up to a minute.";
+        try { rec = await call("recipe_parse_text", {text, source_url: null}); }
+        catch (e){ throw {code:"photo", message: e && e.code === "tool_error" ? (e.message || "") : connCopy(e)[1], text}; }
       } else {
         const file = form.querySelector("#impPhoto").files[0];
         prog.textContent = "Claude is reading the photo…";
@@ -1638,6 +1673,16 @@ function openImport(){
       const how = rec && rec._import; if (rec) delete rec._import;
       showReview(normalise(rec, fallback), out, s, undefined, how);
     } catch (e){
+      if (e && e.code === "photo"){
+        /* Offer pasted text instead, starting from whatever was read. */
+        const read = (e.text || "").trim();
+        if (read) pasteText = read;
+        out.replaceChildren(h("div", {class:"banner err"}, h("div", null,
+          h("b", null, "Couldn't read that photo. "), (e.message || "").replace(/\s*$/, " "),
+          read ? "The text read so far is ready to check in Paste text." : "You can type or paste the recipe text instead."),
+          h("button", {class:"btn", type:"button", onclick:() => { mode = "text"; draw(); }}, read ? "Check the text" : "Paste text instead")));
+        return;
+      }
       out.replaceChildren(h("div", {class:"banner err"}, e && e.code === "fetch" ? `Couldn't fetch that page: ${e.message} Paste the recipe text instead.` : e && e.code === "parse" ? e.message : sampleCopy(e)));
     } finally { btn.disabled = false; }
   }

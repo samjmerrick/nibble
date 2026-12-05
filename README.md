@@ -1,7 +1,7 @@
 # Nibble
 
 The family recipe app: one place for the family's recipes, with a cook mode (timers, scaling, step-by-step), a freezable filter, draft/live
-status, editing by hand, Gousto, web-page and pasted-text import.
+status, editing by hand, Gousto, web-page, pasted-text and cookbook-photo import.
 Formerly "Moominmamma's Kitchen" / "Family Recipe Box".
 
 Nibble is a docker app on the author's own server (the "bee" apps platform: Caddy plus a shared PocketBase), served at
@@ -43,18 +43,24 @@ Running timers show in a bar on every screen. Long waits get one too. For a lock
 
 The page calls `POST /nibble/api/<tool>` with a JSON body; each call checks the person's role. Tools:
 `recipe_format_guide`, `recipe_list`, `recipe_get` (viewer), `recipe_save`, `recipe_patch`, `recipe_fetch_page`,
-`recipe_parse_text`, `recipe_import_page` (editor), `recipe_delete` (manager).
+`recipe_parse_text`, `recipe_read_photo`, `recipe_import_page` (editor), `recipe_delete` (manager).
 
 Agents use the same tools through the platform's MCP server (`/mcp`), which reads them from `/nibble/tools`
 (`server/tools.js`) and acts as the signed-in person.
 
 ## Imports and AI
 
-"From a link" and "Paste text" are converted into the family format (shop-searchable ingredient names, one task per step, timers, grams) by
+"From a link", "Paste text" and "Photo" are converted into the family format (shop-searchable ingredient names, one task per step, timers, grams) by
 Claude, through the Claude command line tool (`claude -p`) running on the server. It uses the owner's Claude subscription, so
 there is no model API key to get or pay for. The answer is checked before it is shown. If Claude can't be reached (not signed in,
 a usage limit, a timeout, or the tool missing), Nibble falls back to its own reader (pasted text) or the page's recipe data
 (links), keeping the steps as written; the review screen says which was used and why Claude wasn't.
+
+"Photo" takes or chooses a picture of a cookbook page. The phone shrinks it (2000px on the long side, turned the right way up)
+before sending it. It is two calls, each kept under the proxy's time limit: `recipe_read_photo` has Claude transcribe the
+page's text, then the page sends that text through `recipe_parse_text` like pasted text. Reading a photo needs Claude; when
+it can't (Claude unavailable, or the photo blurry or not a recipe) the screen says why and offers "Paste text" instead,
+filled in with whatever was read.
 
 Setup on the server (once):
 
