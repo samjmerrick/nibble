@@ -15,8 +15,10 @@ const failed = (e) => { status.textContent = e.message; button.disabled = false;
 button.addEventListener("click", () => {
   status.textContent = "";
   button.disabled = true;
-  // Called straight from the click, so the browser lets the popup open.
-  pb.collection("users").authWithOAuth2({ provider: "google" }).then(enter).catch(failed);
+  // Called straight from the click, so the browser lets the Google window open. The platform's kit signs in through
+  // Safari in a Home Screen app on iPhone; without it, Google as before.
+  const signIn = window.bee ? window.bee.signIn(pb) : pb.collection("users").authWithOAuth2({ provider: "google" });
+  signIn.then(enter).catch(failed);
 });
 
 // Already signed in to another app here: go straight in, unless you signed out of Nibble.

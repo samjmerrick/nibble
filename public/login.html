@@ -27,10 +27,12 @@
     <img src="/nibble/icons/icon.svg" alt="" width="120" height="120">
     <h1>Nibble</h1>
     <p>The family recipe box</p>
-    <button id="google" type="button">Sign in with Google</button>
+    <button id="google" type="button">Sign in</button>
     <p id="status" role="status"></p>
   </main>
   <script src="/nibble/vendor/pocketbase-0.29.0.umd.js"></script>
+  <!-- The platform's shared kit (window.bee): sign-in. Served by the platform, not this app. -->
+  <script src="/kit/kit.js"></script>
   <script src="/nibble/login.js"></script>
 </body>
 </html>
